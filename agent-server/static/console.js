@@ -800,31 +800,14 @@ async function loadProfile(){
  const displayName=$("profile-display-name"),timezone=$("profile-timezone"),status=$("profile-status");
  if(!displayName||!status)return;
  try{
-  const [profile,agents,families]=await Promise.all([api("/profile"),api("/agents"),api("/families")]);
+  const profile=await api("/profile");
   displayName.value=profile.display_name||"";if(timezone)timezone.value=profile.timezone||"";
-  const agentSelect=$("profile-one-shot-agent"),familySelect=$("profile-one-shot-family");
-  if(agentSelect){agentSelect.innerHTML='<option value="">Select an agent</option>'+agents.map(item=>'<option value="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</option>').join("");agentSelect.value=profile.one_shot_agent||""}
-  if(familySelect){familySelect.innerHTML='<option value="">No family</option>'+families.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+'</option>').join("");familySelect.value=profile.one_shot_family_id||""}
   if($("profile-one-shot-prompt"))$("profile-one-shot-prompt").value=profile.one_shot_prompt||"";
   status.textContent=profile.display_name?"Your profile is up to date.":"Choose the name agents should use for you.";
+  const agentSelect=$("profile-one-shot-agent"),familySelect=$("profile-one-shot-family");
+  if(agentSelect){try{const agents=await api("/agents");agentSelect.innerHTML='<option value="">Select an agent</option>'+agents.map(item=>'<option value="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</option>').join("");agentSelect.value=profile.one_shot_agent||""}catch(e){status.textContent="Profile loaded, but agents could not be loaded: "+e.message}}
+  if(familySelect){try{const families=await api("/families");familySelect.innerHTML='<option value="">No family</option>'+families.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+'</option>').join("");familySelect.value=profile.one_shot_family_id||""}catch(e){status.textContent="Profile loaded, but families could not be loaded: "+e.message}}
  }catch(e){status.textContent=e.message}
-}
-async function saveProfile(event){
- event.preventDefault();
- const name=$("profile-display-name").value.trim(),timezone=$("profile-timezone")?.value.trim()||"";
- if(!name){$("profile-status").textContent="Display name must not be empty.";return}
- $("save-profile").disabled=true;
- try{
-  const payload={display_name:name,timezone};
-  if($("profile-one-shot-agent"))payload.one_shot_agent=$("profile-one-shot-agent").value;
-  if($("profile-one-shot-family"))payload.one_shot_family_id=$("profile-one-shot-family").value;
-  if($("profile-one-shot-prompt"))payload.one_shot_prompt=$("profile-one-shot-prompt").value;
-  const profile=await api("/profile",{method:"PUT",body:JSON.stringify(payload)});
-  $("profile-display-name").value=profile.display_name;
-  if($("profile-timezone"))$("profile-timezone").value=profile.timezone||"";
-  $("profile-status").textContent="Profile saved.";
- }catch(e){$("profile-status").textContent=e.message}
- finally{$("save-profile").disabled=false}
 }
 function googleHasWriteScope(connection){return (connection.scopes||[]).some(scope=>scope==="https://www.googleapis.com/auth/calendar.events"||scope==="https://www.googleapis.com/auth/calendar")}
 function googleHasReadScope(connection){return (connection.scopes||[]).some(scope=>scope==="https://www.googleapis.com/auth/calendar.events.readonly"||scope==="https://www.googleapis.com/auth/calendar.events"||scope==="https://www.googleapis.com/auth/calendar")}
