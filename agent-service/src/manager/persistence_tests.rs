@@ -590,7 +590,7 @@ async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
                 outcome: ExecutionOutcome::Completed(Some("resumed answer".into())),
                 runtime_events: Vec::new(),
                 messages: Some(messages),
-            artifacts: Vec::new(),
+                artifacts: Vec::new(),
             })
         }
     }
