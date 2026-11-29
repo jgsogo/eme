@@ -33,8 +33,8 @@ pub use artifact::{
 };
 pub use checkpoint::{CheckpointAccess, CheckpointSink, RuntimeCheckpoint};
 pub use checkpoint_recovery::{
-    inspect_checkpoint, CheckpointRecovery, CheckpointRecoveryError, PendingToolCall,
-    RecoveredExecution, AFTER_TOOL_RESULT_BOUNDARY, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
+    AFTER_TOOL_RESULT_BOUNDARY, CheckpointRecovery, CheckpointRecoveryError, PendingToolCall,
+    RUNTIME_CHECKPOINT_SCHEMA_VERSION, RecoveredExecution, inspect_checkpoint,
 };
 pub use error::{ErrorCategory, RuntimeError};
 pub(crate) use model::FixedModelRouter;
