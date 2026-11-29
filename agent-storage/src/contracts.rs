@@ -1,5 +1,7 @@
 //! Persistence contracts and data transfer objects for agent execution.
 
+mod checkpoint_store;
+mod execution_checkpoint;
 mod conversation_message_store;
 mod model_catalog_override_store;
 mod run_event_store;
@@ -12,6 +14,8 @@ mod stored_run_status;
 mod task_run_store;
 mod usage_store;
 
+pub use checkpoint_store::CheckpointStore;
+pub use execution_checkpoint::ExecutionCheckpoint;
 pub use conversation_message_store::ConversationMessageStore;
 pub use model_catalog_override_store::ModelCatalogOverrideStore;
 pub use run_event_store::RunEventStore;
@@ -26,7 +30,7 @@ pub use usage_store::UsageStore;
 
 /// Combined persistence interface required by the run coordinator.
 pub trait ExecutionStore:
-    RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore
+    RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore + CheckpointStore + CheckpointStore
 {
 }
 impl<T> ExecutionStore for T where
