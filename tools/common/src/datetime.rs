@@ -165,6 +165,7 @@ impl Tool for ParseDateTime {
                         parents: Vec::new(),
                     },
                     validation: ArtifactValidation::Validated,
+                    expires_at: None,
                     value: json!({
                         "datetime": datetime,
                         "date": local.date_naive().to_string(),
