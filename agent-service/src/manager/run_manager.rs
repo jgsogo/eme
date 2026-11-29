@@ -66,7 +66,15 @@ impl RunManager {
                     };
                     let Some(run_id) = run_id else { break };
 
-                    let (run, cancellation, history, context, history_len) = {
+                    let (
+                        run,
+                        cancellation,
+                        history,
+                        context,
+                        message_offset,
+                        resume_checkpoint,
+                        started_event,
+                    ) = {
                         let mut runs = runs.lock().await;
                         let Some(entry) = runs.get_mut(&run_id) else {
                             continue;
@@ -80,28 +88,19 @@ impl RunManager {
                             entry.cancellation.clone(),
                             entry.history.clone(),
                             entry.context.clone(),
-                            entry.history.len(),
+                            entry.message_offset,
+                            entry.resume_checkpoint.clone(),
+                            entry
+                                .events
+                                .last()
+                                .cloned()
+                                .expect("started event was recorded"),
                         )
                     };
 
                     if let Some(storage) = current_storage(&persistence)
-                        && let Err(storage_error) = persist_snapshot_and_event(
-                            storage.as_ref(),
-                            &run,
-                            &RunEvent {
-                                sequence: 1,
-                                kind: RunEventKind::Started,
-                                iteration: None,
-                                tool_name: None,
-                                model_id: None,
-                                next_model_id: None,
-                                model_candidates: None,
-                                attempted_candidates: None,
-                                error_category: None,
-                                occurred_at: SystemTime::now(),
-                            },
-                        )
-                        .await
+                        && let Err(storage_error) =
+                            persist_snapshot_and_event(storage.as_ref(), &run, &started_event).await
                     {
                         error!(run_id = %run_id, %storage_error, "failed to persist run start");
                     }
@@ -127,15 +126,25 @@ impl RunManager {
                         }
                     };
                     tokio::pin!(cancellation_requested);
-                    let execution = executor.execute_with_event_sink(
-                        run.id,
-                        run.agent.clone(),
-                        run.input.clone(),
-                        history,
-                        context,
-                        cancellation,
-                        event_sink,
-                    );
+                    let execution = if let Some(checkpoint) = resume_checkpoint {
+                        executor.resume(
+                            checkpoint,
+                            run.agent.clone(),
+                            context,
+                            cancellation,
+                            event_sink,
+                        )
+                    } else {
+                        executor.execute_with_event_sink(
+                            run.id,
+                            run.agent.clone(),
+                            run.input.clone(),
+                            history,
+                            context,
+                            cancellation,
+                            event_sink,
+                        )
+                    };
                     tokio::pin!(execution);
                     let mut events_open = true;
                     let result = loop {
@@ -245,7 +254,7 @@ impl RunManager {
                             if let (Some(mut next_sequence), Some(conversation_id)) =
                                 (message_count, snapshot.conversation_id)
                             {
-                                for message in messages.into_iter().skip(history_len + 1) {
+                                for message in messages.into_iter().skip(message_offset) {
                                     let stored = StoredMessage {
                                         conversation_id,
                                         run_id: Some(run_id.as_uuid()),
@@ -446,9 +455,11 @@ impl RunManager {
                 run,
                 cancellation: CancellationToken::new(),
                 events: vec![initial_event.clone()],
+                message_offset: history.len() + 1,
                 history,
                 context,
                 persisted_message_count,
+                resume_checkpoint: None,
                 event_sender: self.event_sender.clone(),
             },
         );
@@ -596,18 +607,12 @@ impl RunManager {
                 .map_err(|error| error.to_string())?;
             let mut page = Vec::with_capacity(stored.len());
             for run in stored {
-                let run = if let Some(current) = in_memory.get(&run.id) {
-                    current.clone()
-                } else {
-                    match recover_interrupted_run(storage.as_ref(), run.clone()).await {
-                        Ok(recovered) => from_stored_run(recovered),
-                        Err(error) => {
-                            error!(run_id = %run.id, %error, "failed to recover interrupted run");
-                            from_stored_run(run)
-                        }
-                    }
-                };
-                page.push(run);
+                page.push(
+                    in_memory
+                        .get(&run.id)
+                        .cloned()
+                        .unwrap_or_else(|| from_stored_run(run)),
+                );
             }
             (page, total)
         } else {
@@ -631,27 +636,9 @@ impl RunManager {
     pub async fn list(&self) -> Vec<Run> {
         let mut by_id = HashMap::new();
         if let Some(storage) = current_storage(&self.persistence) {
-            let in_memory_ids = self
-                .runs
-                .lock()
-                .await
-                .keys()
-                .map(|id| id.as_uuid())
-                .collect::<std::collections::HashSet<_>>();
             match storage.list_runs(None).await {
                 Ok(stored) => {
                     for run in stored {
-                        let run = if !in_memory_ids.contains(&run.id) {
-                            match recover_interrupted_run(storage.as_ref(), run.clone()).await {
-                                Ok(recovered) => recovered,
-                                Err(error) => {
-                                    error!(run_id = %run.id, %error, "failed to recover interrupted run");
-                                    run
-                                }
-                            }
-                        } else {
-                            run
-                        };
                         by_id.insert(run.id, from_stored_run(run));
                     }
                 }
@@ -711,6 +698,216 @@ impl RunManager {
                 None
             }
         }
+    }
+
+    /// Requeues a durable run using its last validated checkpoint.
+    ///
+    /// The caller must reconstruct trusted identity and authorization context.
+    /// A running run without a checkpoint, or a checkpoint with unresolved tool
+    /// calls, is not resumed because an external side effect may be ambiguous.
+    pub async fn resume(&self, run_id: RunId, mut context: ToolContext) -> Result<(), String> {
+        let permit = self
+            .sender
+            .try_reserve()
+            .map_err(|_| "run queue is full".to_owned())?;
+        let storage = current_storage(&self.persistence)
+            .ok_or_else(|| "execution storage is not configured".to_owned())?;
+
+        // Keep the process-local claim locked until the run is inserted. This
+        // prevents two callers on this manager from queueing the same run.
+        let mut runs = self.runs.lock().await;
+        if runs.contains_key(&run_id) {
+            return Err("run is already managed by this process".into());
+        }
+        let stored = storage
+            .get_run(run_id.as_uuid())
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "run was not found".to_owned())?;
+        if !matches!(
+            stored.status,
+            StoredRunStatus::Queued | StoredRunStatus::Running
+        ) {
+            return Err("only queued or running runs can be resumed".into());
+        }
+
+        let context_conversation = context
+            .conversation_id
+            .as_deref()
+            .map(Uuid::from_str)
+            .transpose()
+            .map_err(|error| format!("invalid conversation identifier: {error}"))?;
+        if context_conversation != stored.conversation_id {
+            return Err("trusted context does not match the run conversation".into());
+        }
+        context.run_id = Some(run_id.as_uuid());
+
+        let stored_checkpoint = storage
+            .get_checkpoint(run_id.as_uuid())
+            .await
+            .map_err(|error| error.to_string())?;
+        let (history, message_offset, persisted_message_count, resume_checkpoint) = {
+            if let Some(checkpoint) = stored_checkpoint {
+                if checkpoint.run_id != run_id.as_uuid() {
+                    return Err(
+                        "stored checkpoint run identifier does not match the requested run".into(),
+                    );
+                }
+                let checkpoint = RuntimeCheckpoint {
+                    run_id: checkpoint.run_id,
+                    revision: checkpoint.revision,
+                    schema_version: checkpoint.schema_version,
+                    boundary: checkpoint.boundary,
+                    payload: checkpoint.payload,
+                    created_at: checkpoint.created_at,
+                };
+                let recovered = match inspect_checkpoint(&checkpoint)
+                    .map_err(|error| error.to_string())?
+                {
+                    CheckpointRecovery::Resume(recovered) => recovered,
+                    CheckpointRecovery::RequiresIntervention { .. } => {
+                        return Err(
+                            "checkpoint has unresolved tool calls and requires intervention".into(),
+                        );
+                    }
+                };
+                if recovered.run_id != run_id.as_uuid() {
+                    return Err(
+                        "checkpoint payload run identifier does not match the requested run".into(),
+                    );
+                }
+
+                let mut persisted_count = None;
+                if let Some(conversation_id) = stored.conversation_id {
+                    let existing = storage
+                        .list_messages(conversation_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    if existing.len() > recovered.messages.len() {
+                        return Err(
+                            "durable conversation transcript is ahead of the checkpoint".into()
+                        );
+                    }
+                    for (index, message) in existing.iter().enumerate() {
+                        let durable = serde_json::to_value(&message.message)
+                            .map_err(|error| error.to_string())?;
+                        let checkpoint_message = serde_json::to_value(&recovered.messages[index])
+                            .map_err(|error| error.to_string())?;
+                        if durable != checkpoint_message {
+                            return Err(
+                                "durable conversation transcript does not match the checkpoint prefix"
+                                    .into(),
+                            );
+                        }
+                    }
+                    let mut sequence = existing
+                        .last()
+                        .map(|message| message.sequence + 1)
+                        .unwrap_or(0);
+                    for message in recovered.messages.iter().skip(existing.len()) {
+                        storage
+                            .append_message(StoredMessage {
+                                conversation_id,
+                                run_id: Some(run_id.as_uuid()),
+                                sequence,
+                                message: message.clone(),
+                                created_at: Utc::now(),
+                            })
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        sequence += 1;
+                    }
+                    persisted_count = Some(recovered.messages.len() as u64);
+                }
+                let offset = recovered.messages.len();
+                (
+                    recovered.messages,
+                    offset,
+                    persisted_count,
+                    Some(checkpoint),
+                )
+            } else {
+                if stored.status == StoredRunStatus::Running {
+                    return Err(
+                        "running run has no safe checkpoint and requires intervention".into(),
+                    );
+                }
+                let (history, count) = if let Some(conversation_id) = stored.conversation_id {
+                    let messages = storage
+                        .list_messages(conversation_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    let Some(Message::User { content }) =
+                        messages.last().map(|message| &message.message)
+                    else {
+                        return Err("queued run has no persisted input message".into());
+                    };
+                    if content != &stored.input {
+                        return Err("queued run input does not match the durable transcript".into());
+                    }
+                    let count = messages.len() as u64;
+                    let history_len = messages.len().saturating_sub(1);
+                    (
+                        messages
+                            .into_iter()
+                            .take(history_len)
+                            .map(|message| message.message)
+                            .collect::<Vec<_>>(),
+                        Some(count),
+                    )
+                } else {
+                    (Vec::new(), None)
+                };
+                let offset = history.len() + 1;
+                (history, offset, count, None)
+            }
+        };
+
+        let mut run = from_stored_run(stored);
+        run.status = RunStatus::Queued;
+        run.started_at = None;
+        run.finished_at = None;
+        run.error = None;
+        storage
+            .update_run(to_stored_run(&run))
+            .await
+            .map_err(|error| error.to_string())?;
+
+        let stored_events = storage
+            .list_events(run_id.as_uuid(), None)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut events = stored_events
+            .into_iter()
+            .map(from_stored_event)
+            .collect::<Vec<_>>();
+        if events.is_empty() {
+            let event = queued_event();
+            storage
+                .append_event(to_stored_event(run_id, &event))
+                .await
+                .map_err(|error| error.to_string())?;
+            events.push(event);
+        }
+
+        runs.insert(
+            run_id,
+            ManagedRun {
+                run,
+                cancellation: CancellationToken::new(),
+                events,
+                history,
+                context,
+                persisted_message_count,
+                message_offset,
+                resume_checkpoint,
+                event_sender: self.event_sender.clone(),
+            },
+        );
+        drop(runs);
+        permit.send(run_id);
+        info!(run_id = %run_id, "durable agent run queued for recovery");
+        Ok(())
     }
 
     /// Inspects the latest durable checkpoint for a run without executing tools.
