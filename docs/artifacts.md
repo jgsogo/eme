@@ -126,6 +126,7 @@ The first implementation establishes the domain model and storage contract in `a
 - The store checks principal ownership, scope, and reference consistency on every read.
 - The store API is asynchronous and backend-independent.
 - `InMemoryArtifactStore` provides a process-local implementation for deterministic tests and early integration.
+- `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server still needs explicit wiring to select it; the in-memory implementation remains the current default.
 
 There are important limits to the current implementation:
 

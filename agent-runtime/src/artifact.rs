@@ -23,7 +23,8 @@ use uuid::Uuid;
 pub struct ArtifactId(Uuid);
 
 impl ArtifactId {
-    fn new() -> Self {
+    /// Generate a new opaque artifact identifier.
+    pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
 }
