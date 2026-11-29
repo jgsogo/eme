@@ -34,6 +34,6 @@ pub trait ExecutionStore:
 {
 }
 impl<T> ExecutionStore for T where
-    T: RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore
+    T: RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore + CheckpointStore
 {
 }
