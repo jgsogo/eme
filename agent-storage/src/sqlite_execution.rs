@@ -621,52 +621,96 @@ impl ConversationMessageStore for SqliteExecutionStore {
 
 #[async_trait]
 impl crate::CheckpointStore for SqliteExecutionStore {
-    async fn save_checkpoint(&self, checkpoint: crate::ExecutionCheckpoint) -> Result<(), StorageError> {
+    async fn save_checkpoint(
+        &self,
+        checkpoint: crate::ExecutionCheckpoint,
+    ) -> Result<(), StorageError> {
         checkpoint.validate().map_err(StorageError::Backend)?;
-        let payload = serde_json::to_string(&checkpoint.payload).map_err(|e| StorageError::Backend(e.to_string()))?;
+        let payload = serde_json::to_string(&checkpoint.payload)
+            .map_err(|error| StorageError::Backend(error.to_string()))?;
         let connection = self.connection.lock().await;
-        let existing: Option<(i64, String)> = connection.query_row(
-            "SELECT revision, payload_json FROM execution_checkpoints WHERE run_id = ?1",
-            [checkpoint.run_id.to_string()], |row| Ok((row.get(0)?, row.get(1)?))
-        ).optional().map_err(backend)?;
+        let existing: Option<(i64, String)> = connection
+            .query_row(
+                "SELECT revision, payload_json FROM execution_checkpoints WHERE run_id = ?1",
+                [checkpoint.run_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(backend)?;
+
         if let Some((revision, existing_payload)) = existing {
             if checkpoint.revision < revision as u64 {
-                return Err(StorageError::InvalidAssociation(format!("checkpoint revision regression for run {}", checkpoint.run_id)));
+                return Err(StorageError::InvalidAssociation(format!(
+                    "checkpoint revision regression for run {}",
+                    checkpoint.run_id
+                )));
             }
             if checkpoint.revision == revision as u64 {
                 return if existing_payload == payload {
                     Ok(())
                 } else {
-                    Err(StorageError::AlreadyExists(format!("conflicting checkpoint revision {} for run {}", revision, checkpoint.run_id)))
+                    Err(StorageError::AlreadyExists(format!(
+                        "conflicting checkpoint revision {} for run {}",
+                        revision, checkpoint.run_id
+                    )))
                 };
             }
         }
-        connection.execute(
-            "INSERT INTO execution_checkpoints (run_id, revision, schema_version, boundary, payload_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id) DO UPDATE SET revision=excluded.revision, schema_version=excluded.schema_version, boundary=excluded.boundary, payload_json=excluded.payload_json, created_at=excluded.created_at WHERE excluded.revision > execution_checkpoints.revision",
-            params![checkpoint.run_id.to_string(), checkpoint.revision as i64, checkpoint.schema_version as i64, checkpoint.boundary, payload, checkpoint.created_at.to_rfc3339()],
-        ).map_err(backend)?;
+
+        connection
+            .execute(
+                "INSERT INTO execution_checkpoints (run_id, revision, schema_version, boundary, payload_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id) DO UPDATE SET revision=excluded.revision, schema_version=excluded.schema_version, boundary=excluded.boundary, payload_json=excluded.payload_json, created_at=excluded.created_at WHERE excluded.revision > execution_checkpoints.revision",
+                params![
+                    checkpoint.run_id.to_string(),
+                    checkpoint.revision as i64,
+                    checkpoint.schema_version as i64,
+                    checkpoint.boundary,
+                    payload,
+                    checkpoint.created_at.to_rfc3339()
+                ],
+            )
+            .map_err(backend)?;
         Ok(())
     }
 
-    async fn get_checkpoint(&self, run_id: Uuid) -> Result<Option<crate::ExecutionCheckpoint>, StorageError> {
+    async fn get_checkpoint(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Option<crate::ExecutionCheckpoint>, StorageError> {
         let connection = self.connection.lock().await;
-        let row: Option<(i64, i64, String, String, String)> = connection.query_row(
-            "SELECT revision, schema_version, boundary, payload_json, created_at FROM execution_checkpoints WHERE run_id = ?1",
-            [run_id.to_string()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
-        ).optional().map_err(backend)?;
+        let row: Option<(i64, i64, String, String, String)> = connection
+            .query_row(
+                "SELECT revision, schema_version, boundary, payload_json, created_at FROM execution_checkpoints WHERE run_id = ?1",
+                [run_id.to_string()],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(backend)?;
+
         row.map(|(revision, schema_version, boundary, payload, created_at)| {
             Ok(crate::ExecutionCheckpoint {
                 run_id,
-                revision: u64::try_from(revision).map_err(|e| StorageError::Backend(e.to_string()))?,
-                schema_version: u32::try_from(schema_version).map_err(|e| StorageError::Backend(e.to_string()))?,
+                revision: u64::try_from(revision)
+                    .map_err(|error| StorageError::Backend(error.to_string()))?,
+                schema_version: u32::try_from(schema_version)
+                    .map_err(|error| StorageError::Backend(error.to_string()))?,
                 boundary,
-                payload: serde_json::from_str(&payload).map_err(|e| StorageError::Backend(e.to_string()))?,
+                payload: serde_json::from_str(&payload)
+                    .map_err(|error| StorageError::Backend(error.to_string()))?,
                 created_at: parse_time(&created_at)?,
             })
-        }).transpose()
+        })
+        .transpose()
     }
 }
-
 
 #[cfg(test)]
 mod checkpoint_tests {
@@ -676,42 +720,74 @@ mod checkpoint_tests {
     use serde_json::json;
 
     fn run(id: Uuid) -> StoredRun {
-        StoredRun { id, conversation_id: None, agent: "test".into(), input: "test".into(), status: StoredRunStatus::Queued, created_at: Utc::now(), started_at: None, finished_at: None, response: None, error: None }
+        StoredRun {
+            id,
+            conversation_id: None,
+            agent: "test".into(),
+            input: "test".into(),
+            status: StoredRunStatus::Queued,
+            created_at: Utc::now(),
+            started_at: None,
+            finished_at: None,
+            response: None,
+            error: None,
+        }
     }
 
     fn checkpoint(run_id: Uuid, revision: u64) -> ExecutionCheckpoint {
-        ExecutionCheckpoint { run_id, revision, schema_version: 1, boundary: "after_tool_result".into(), payload: json!({"messages": [], "iteration": 2}), created_at: Utc::now() }
+        ExecutionCheckpoint {
+            run_id,
+            revision,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: json!({"messages": [], "iteration": 2}),
+            created_at: Utc::now(),
+        }
     }
 
     #[tokio::test]
     async fn checkpoints_round_trip_and_reject_revision_regression_or_conflicts() {
-        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let path = std::env::temp_dir()
+            .join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
         let store = SqliteExecutionStore::open(&path).unwrap();
         let run_id = Uuid::new_v4();
         store.insert_run(run(run_id)).await.unwrap();
+
         let first = checkpoint(run_id, 1);
         store.save_checkpoint(first.clone()).await.unwrap();
         // Repeating the exact revision/payload is idempotent.
         store.save_checkpoint(first.clone()).await.unwrap();
+
         let restored = store.get_checkpoint(run_id).await.unwrap().unwrap();
         assert_eq!(restored.payload, first.payload);
         assert_eq!(restored.revision, first.revision);
-        
+
         let mut conflict = first;
         conflict.payload = json!({"different": true});
         assert!(store.save_checkpoint(conflict).await.is_err());
+
         store.save_checkpoint(checkpoint(run_id, 2)).await.unwrap();
-        assert_eq!(store.get_checkpoint(run_id).await.unwrap().unwrap().revision, 2);
+        assert_eq!(
+            store.get_checkpoint(run_id).await.unwrap().unwrap().revision,
+            2
+        );
         assert!(store.save_checkpoint(checkpoint(run_id, 1)).await.is_err());
+
         drop(store);
         let _ = std::fs::remove_file(path);
     }
 
     #[tokio::test]
     async fn checkpoint_requires_an_existing_run() {
-        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let path = std::env::temp_dir()
+            .join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
         let store = SqliteExecutionStore::open(&path).unwrap();
-        assert!(store.save_checkpoint(checkpoint(Uuid::new_v4(), 1)).await.is_err());
+        assert!(
+            store
+                .save_checkpoint(checkpoint(Uuid::new_v4(), 1))
+                .await
+                .is_err()
+        );
         drop(store);
         let _ = std::fs::remove_file(path);
     }
