@@ -8,8 +8,9 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
-    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext, inspect_checkpoint,
+    CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink,
+    Message, RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
+    inspect_checkpoint,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
 use chrono::{DateTime, Utc};
@@ -713,7 +714,6 @@ impl RunManager {
         }
     }
 
-
     /// Inspects the latest durable checkpoint for a run without executing tools.
     ///
     /// The returned decision is advisory: callers must rebuild all trusted
@@ -733,7 +733,10 @@ impl RunManager {
         else {
             return Ok(None);
         };
-        if !matches!(run.status, StoredRunStatus::Queued | StoredRunStatus::Running) {
+        if !matches!(
+            run.status,
+            StoredRunStatus::Queued | StoredRunStatus::Running
+        ) {
             return Ok(None);
         }
         let Some(checkpoint) = storage
@@ -744,7 +747,9 @@ impl RunManager {
             return Ok(None);
         };
         if checkpoint.run_id != run_id.as_uuid() {
-            return Err("stored checkpoint run identifier does not match the requested run".into());
+            return Err(
+                "stored checkpoint run identifier does not match the requested run".into(),
+            );
         }
         let checkpoint = RuntimeCheckpoint {
             run_id: checkpoint.run_id,
