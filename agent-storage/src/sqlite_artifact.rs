@@ -62,9 +62,6 @@ impl SqliteArtifactStore {
         connection
             .execute_batch(include_str!("../migrations/0012_artifacts.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
-        connection
-            .execute_batch(include_str!("../migrations/0013_artifact_expiration.sql"))
-            .map_err(|_| ArtifactError::StoreUnavailable)?;
         let has_expires_at = {
             let mut statement = connection
                 .prepare("PRAGMA table_info(artifacts)")
@@ -94,6 +91,9 @@ impl SqliteArtifactStore {
             Connection::open_in_memory().map_err(|_| ArtifactError::StoreUnavailable)?;
         connection
             .execute_batch(include_str!("../migrations/0012_artifacts.sql"))
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        connection
+            .execute_batch(include_str!("../migrations/0013_artifact_expiration.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
@@ -237,14 +237,6 @@ impl ArtifactStore for SqliteArtifactStore {
             .optional()
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         let (json, expires_at) = row.ok_or(ArtifactError::NotFound)?;
-        if expires_at
-            .as_deref()
-            .map(parse_expiry)
-            .transpose()?
-            .is_some_and(|expires_at| expires_at <= Utc::now())
-        {
-            return Err(ArtifactError::Expired);
-        }
         let artifact: Artifact =
             serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
         validate_reference(access, &artifact, reference)?;
@@ -289,6 +281,14 @@ impl ArtifactStore for SqliteArtifactStore {
         }
         if reference.revision != revision as u64 {
             return Err(ArtifactError::RevisionMismatch);
+        }
+        if expires_at
+            .as_deref()
+            .map(parse_expiry)
+            .transpose()?
+            .is_some_and(|expires_at| expires_at <= Utc::now())
+        {
+            return Err(ArtifactError::Expired);
         }
         serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
     }
