@@ -595,6 +595,7 @@ async fn continue_conversation(
                 families: family_contexts,
                 conversation_id: Some(id.to_string()),
                 run_id: None,
+                ..ToolContext::default()
             },
         )
         .await
