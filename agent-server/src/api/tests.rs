@@ -60,7 +60,7 @@ impl RunExecutor for WaitingExecutor {
                     outcome: ExecutionOutcome::Cancelled,
                     runtime_events: Vec::new(),
                     messages: None,
-            artifacts: Vec::new(),
+                    artifacts: Vec::new(),
                 });
             }
             tokio::select! {
