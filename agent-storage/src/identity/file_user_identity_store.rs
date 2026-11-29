@@ -41,6 +41,16 @@ impl FileUserIdentityStore {
         if old_agent == new_agent {
             return Ok(0);
         }
+        let needs_update = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .users
+            .values()
+            .any(|user| user.one_shot_agent.as_deref() == Some(old_agent));
+        if !needs_update {
+            return Ok(0);
+        }
         self.update(|state| {
             let mut count = 0;
             for user in state.users.values_mut() {
