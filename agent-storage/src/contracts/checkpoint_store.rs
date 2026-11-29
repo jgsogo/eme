@@ -8,5 +8,8 @@ use uuid::Uuid;
 #[async_trait]
 pub trait CheckpointStore: Send + Sync {
     async fn save_checkpoint(&self, checkpoint: ExecutionCheckpoint) -> Result<(), StorageError>;
-    async fn get_checkpoint(&self, run_id: Uuid) -> Result<Option<ExecutionCheckpoint>, StorageError>;
+    async fn get_checkpoint(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Option<ExecutionCheckpoint>, StorageError>;
 }
