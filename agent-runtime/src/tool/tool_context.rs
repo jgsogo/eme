@@ -1,6 +1,6 @@
 //! Trusted host-provided metadata passed to every tool invocation.
 
-use crate::CancellationToken;
+use crate::{ArtifactAccess, CancellationToken};
 use uuid::Uuid;
 
 use super::FamilyContext;
@@ -30,6 +30,8 @@ pub struct ToolContext {
     pub delegation_depth: usize,
     /// Shared cancellation signal for the enclosing run.
     pub cancellation: Option<CancellationToken>,
+    /// Scoped artifact access supplied by the runtime; never model-controlled.
+    pub artifacts: Option<ArtifactAccess>,
 }
 
 impl ToolContext {
