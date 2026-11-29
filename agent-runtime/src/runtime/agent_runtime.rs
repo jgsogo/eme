@@ -457,6 +457,75 @@ impl AgentRuntime {
         }
     }
 
+    /// Resumes a validated checkpoint without appending the original input or
+    /// replaying any tool call represented in the snapshot.
+    ///
+    /// The checkpoint is validated again here; callers cannot bypass the
+    /// runtime's pending-tool-call safety check by constructing a recovery value.
+    /// The supplied context is trusted host context and is never read from the
+    /// checkpoint payload.
+    pub async fn resume(
+        &self,
+        checkpoint: RuntimeCheckpoint,
+        agent: &Agent,
+        context: ToolContext,
+        cancellation: CancellationToken,
+    ) -> Result<RunResult, RunFailure> {
+        let recovery = match crate::inspect_checkpoint(&checkpoint) {
+            Ok(recovery) => recovery,
+            Err(error) => {
+                return Err(RunFailure {
+                    run_id: checkpoint.run_id,
+                    error: RuntimeError::Checkpoint(error.to_string()),
+                    messages: Vec::new(),
+                    events: Vec::new(),
+                    iterations: 0,
+                });
+            }
+        };
+        let crate::CheckpointRecovery::Resume(recovered) = recovery else {
+            return Err(RunFailure {
+                run_id: checkpoint.run_id,
+                error: RuntimeError::Checkpoint(
+                    "checkpoint contains unresolved tool calls and requires intervention".into(),
+                ),
+                messages: Vec::new(),
+                events: Vec::new(),
+                iterations: 0,
+            });
+        };
+
+        self.run_from_state(
+            recovered.run_id,
+            agent,
+            context,
+            recovered.messages,
+            None,
+            cancellation,
+            recovered.iteration,
+            recovered.checkpoint_revision,
+        )
+        .await
+    }
+
+    /// Resumes a checkpoint while forwarding runtime events to an additional sink.
+    pub async fn resume_with_event_sink(
+        &self,
+        checkpoint: RuntimeCheckpoint,
+        agent: &Agent,
+        context: ToolContext,
+        cancellation: CancellationToken,
+        event_sink: Arc<dyn EventSink>,
+    ) -> Result<RunResult, RunFailure> {
+        let runtime = Self {
+            event_sink: Arc::new(CompositeEventSink {
+                sinks: vec![Arc::clone(&self.event_sink), event_sink],
+            }),
+            ..self.clone()
+        };
+        runtime.resume(checkpoint, agent, context, cancellation).await
+    }
+
     /// Runs an agent while forwarding each emitted runtime event to an additional sink.
     ///
     /// The runtime's configured sink remains active; the supplied sink is composed
@@ -487,10 +556,34 @@ impl AgentRuntime {
         &self,
         run_id: Uuid,
         agent: &Agent,
-        mut context: ToolContext,
-        mut messages: Vec<Message>,
+        context: ToolContext,
+        messages: Vec<Message>,
         input: impl Into<String>,
         cancellation: CancellationToken,
+    ) -> Result<RunResult, RunFailure> {
+        self.run_from_state(
+            run_id,
+            agent,
+            context,
+            messages,
+            Some(input.into()),
+            cancellation,
+            0,
+            0,
+        )
+        .await
+    }
+
+    async fn run_from_state(
+        &self,
+        run_id: Uuid,
+        agent: &Agent,
+        mut context: ToolContext,
+        mut messages: Vec<Message>,
+        input: Option<String>,
+        cancellation: CancellationToken,
+        initial_iteration: usize,
+        mut checkpoint_revision: u64,
     ) -> Result<RunResult, RunFailure> {
         context.run_id = Some(run_id);
         context.agent_id = Some(agent.id.clone());
@@ -500,12 +593,18 @@ impl AgentRuntime {
             .map(|timeout| tokio::time::Instant::now() + timeout);
 
         let mut events = Vec::new();
-        let mut checkpoint_revision = 0_u64;
         // Runtime-owned execution history is the source of truth for evaluation.
-        let mut executed_tools = HashSet::<String>::new();
-        messages.push(Message::User {
-            content: input.into(),
-        });
+        // On resume, seed it from the already completed tool messages.
+        let mut executed_tools = messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        if let Some(input) = input {
+            messages.push(Message::User { content: input });
+        }
 
         // Time is trusted host context, not model-authored conversation content.
         // Compute it for every run so every model turn receives the current date.
@@ -581,7 +680,7 @@ impl AgentRuntime {
             }
         };
 
-        for iteration in 1..=agent.max_iterations {
+        for iteration in initial_iteration.saturating_add(1)..=agent.max_iterations {
             let artifact_context = artifact_context(context.artifacts.as_ref(), &messages).await;
             let turn_system_prompt = match (system_prompt.as_deref(), artifact_context.as_deref()) {
                 (Some(base), Some(artifacts)) => Some(format!("{base}\n\n{artifacts}")),
