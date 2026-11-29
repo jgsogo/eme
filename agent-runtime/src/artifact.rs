@@ -404,10 +404,15 @@ impl ArtifactStore for InMemoryArtifactStore {
         if artifact.metadata.owner_id != access.principal_id {
             return Err(ArtifactError::AccessDenied);
         }
-        if artifact.metadata.expires_at.is_some_and(|expires_at| expires_at <= Utc::now()) {
+        Self::validate_scope(access, &artifact.metadata.scope)?;
+        if artifact
+            .metadata
+            .expires_at
+            .as_ref()
+            .is_some_and(|expires_at| expires_at <= &Utc::now())
+        {
             return Err(ArtifactError::Expired);
         }
-        Self::validate_scope(access, &artifact.metadata.scope)?;
         if reference.type_id != artifact.metadata.type_id {
             return Err(ArtifactError::TypeMismatch);
         }
@@ -615,5 +620,4 @@ mod tests {
             Err(ArtifactError::Expired)
         );
     }
-
 }
