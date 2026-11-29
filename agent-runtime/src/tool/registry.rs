@@ -1,9 +1,7 @@
 //! In-memory registration, schema validation, and execution of tool implementations.
 
 use super::{RegisteredTool, Tool, ToolDispatcher, ToolError};
-use crate::{
-    ArtifactAccess, ArtifactAccessContext, ArtifactStore, ToolContext, ToolDefinition,
-};
+use crate::{ArtifactAccess, ArtifactAccessContext, ArtifactStore, ToolContext, ToolDefinition};
 use agent_config::{ConfigError, read_toml};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -273,7 +271,6 @@ mod registration_tests {
         );
     }
 
-
     struct ArtifactReader;
 
     #[async_trait]
@@ -284,14 +281,16 @@ mod registration_tests {
             arguments: Value,
         ) -> Result<String, ToolError> {
             let reference = serde_json::from_value(
-                arguments.get("artifact").cloned().ok_or_else(|| {
-                    ToolError::Execution("missing artifact reference".into())
-                })?,
+                arguments
+                    .get("artifact")
+                    .cloned()
+                    .ok_or_else(|| ToolError::Execution("missing artifact reference".into()))?,
             )
             .map_err(|error| ToolError::Execution(error.to_string()))?;
-            let access = context.artifacts.as_ref().ok_or_else(|| {
-                ToolError::Execution("artifact access is not configured".into())
-            })?;
+            let access = context
+                .artifacts
+                .as_ref()
+                .ok_or_else(|| ToolError::Execution("artifact access is not configured".into()))?;
             let artifact = access
                 .get(&reference)
                 .await
@@ -392,10 +391,16 @@ mod registration_tests {
             .unwrap();
 
         let error = registry
-            .execute(&ToolContext::default(), "read_artifact", serde_json::json!({}))
+            .execute(
+                &ToolContext::default(),
+                "read_artifact",
+                serde_json::json!({}),
+            )
             .await
             .unwrap_err();
-        assert!(matches!(error, ToolError::Execution(message) if message.contains("not configured")));
+        assert!(
+            matches!(error, ToolError::Execution(message) if message.contains("not configured"))
+        );
     }
 
     #[test]
