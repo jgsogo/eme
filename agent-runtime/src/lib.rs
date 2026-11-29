@@ -14,6 +14,7 @@ mod agent;
 mod agent_registry;
 mod artifact;
 mod checkpoint;
+mod checkpoint_recovery;
 mod error;
 mod evaluation;
 mod model;
@@ -31,6 +32,10 @@ pub use artifact::{
     ArtifactValidation, InMemoryArtifactStore, NewArtifact,
 };
 pub use checkpoint::{CheckpointAccess, CheckpointSink, RuntimeCheckpoint};
+pub use checkpoint_recovery::{
+    inspect_checkpoint, CheckpointRecovery, CheckpointRecoveryError, PendingToolCall,
+    RecoveredExecution, AFTER_TOOL_RESULT_BOUNDARY, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
+};
 pub use error::{ErrorCategory, RuntimeError};
 pub(crate) use model::FixedModelRouter;
 pub use model::{
