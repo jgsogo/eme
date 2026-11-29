@@ -799,14 +799,31 @@ async function deleteTask(){
 async function loadProfile(){
  const displayName=$("profile-display-name"),timezone=$("profile-timezone"),status=$("profile-status");
  if(!displayName||!status)return;
- try{const profile=await api("/profile");displayName.value=profile.display_name||"";if(timezone)timezone.value=profile.timezone||"";status.textContent=profile.display_name?"Your profile is up to date.":"Choose the name agents should use for you."}
- catch(e){status.textContent=e.message}
+ try{
+  const profile=await api("/profile");
+  displayName.value=profile.display_name||"";if(timezone)timezone.value=profile.timezone||"";
+  if($("profile-one-shot-prompt"))$("profile-one-shot-prompt").value=profile.one_shot_prompt||"";
+  status.textContent=profile.display_name?"Your profile is up to date.":"Choose the name agents should use for you.";
+  const agentSelect=$("profile-one-shot-agent"),familySelect=$("profile-one-shot-family");
+  if(agentSelect){try{const agents=await api("/agents");agentSelect.innerHTML='<option value="">Select an agent</option>'+agents.map(item=>'<option value="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</option>').join("");agentSelect.value=profile.one_shot_agent||""}catch(e){status.textContent="Profile loaded, but agents could not be loaded: "+e.message}}
+  if(familySelect){try{const families=await api("/families");familySelect.innerHTML='<option value="">No family</option>'+families.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+'</option>').join("");familySelect.value=profile.one_shot_family_id||""}catch(e){status.textContent="Profile loaded, but families could not be loaded: "+e.message}}
+ }catch(e){status.textContent=e.message}
 }
 async function saveProfile(event){
- event.preventDefault();const name=$("profile-display-name").value.trim(),timezone=$("profile-timezone")?.value.trim()||"";if(!name){$("profile-status").textContent="Display name must not be empty.";return}
+ event.preventDefault();
+ const name=$("profile-display-name").value.trim(),timezone=$("profile-timezone")?.value.trim()||"";
+ if(!name){$("profile-status").textContent="Display name must not be empty.";return}
  $("save-profile").disabled=true;
- try{const profile=await api("/profile",{method:"PUT",body:JSON.stringify({display_name:name,timezone})});$("profile-display-name").value=profile.display_name;if($("profile-timezone"))$("profile-timezone").value=profile.timezone||"";$("profile-status").textContent="Profile saved."}
- catch(e){$("profile-status").textContent=e.message}
+ try{
+  const payload={display_name:name,timezone};
+  if($("profile-one-shot-agent"))payload.one_shot_agent=$("profile-one-shot-agent").value;
+  if($("profile-one-shot-family"))payload.one_shot_family_id=$("profile-one-shot-family").value;
+  if($("profile-one-shot-prompt"))payload.one_shot_prompt=$("profile-one-shot-prompt").value;
+  const profile=await api("/profile",{method:"PUT",body:JSON.stringify(payload)});
+  $("profile-display-name").value=profile.display_name;
+  if($("profile-timezone"))$("profile-timezone").value=profile.timezone||"";
+  $("profile-status").textContent="Profile saved.";
+ }catch(e){$("profile-status").textContent=e.message}
  finally{$("save-profile").disabled=false}
 }
 on("profile-form","submit",saveProfile);
@@ -1237,14 +1254,12 @@ const oneShotTerminalStatuses = new Set(["completed","failed","cancelled","timed
 function installOneShotAction() {
   const newConversationButton = $("new-conversation");
   if (!newConversationButton || $("one-shot-open")) return;
-
   const mobile = document.body.dataset.layout === "mobile";
   const actions = document.createElement("div");
   actions.id = "conversation-create-actions";
   actions.className = "conversation-create-actions";
   newConversationButton.parentNode.insertBefore(actions, newConversationButton);
   actions.append(newConversationButton);
-
   const button = document.createElement("button");
   button.id = "one-shot-open";
   button.type = "button";
@@ -1254,7 +1269,6 @@ function installOneShotAction() {
   button.title = "Start a one-shot agent conversation";
   if (mobile) button.style.fontSize = "23px";
   actions.append(button);
-
   if (mobile) {
     const overview = $("conversations-overview");
     if (overview) {
@@ -1263,11 +1277,10 @@ function installOneShotAction() {
       updateVisibility();
     }
   }
-
   button.addEventListener("click", openOneShotDialog);
 }
 
-function openOneShotDialog() {
+async function openOneShotDialog() {
   const mobile = document.body.dataset.layout === "mobile";
   const dialog = document.createElement("dialog");
   dialog.className = "modal-dialog new-conversation-dialog one-shot-dialog";
@@ -1278,15 +1291,13 @@ function openOneShotDialog() {
         <div><h3 id="one-shot-title">One-shot agent</h3><p class="hint">Send a prompt to an agent and receive a single result. The temporary conversation is removed when execution finishes.</p></div>
         <button type="button" class="secondary one-shot-close">Close</button>
       </div>
-      <label>Agent</label><select class="one-shot-agent" required></select>
-      <label>Family context</label><select class="one-shot-family"><option value="">No family</option></select>
+      <p class="hint">This uses the agent and family configured in your <a class="one-shot-config-link" href="/console/profile#one-shot">profile</a>.</p>
       <label>Prompt</label><textarea class="one-shot-prompt" rows="6" required placeholder="What would you like the agent to do?"></textarea>
       <div class="notes-actions"><button class="one-shot-submit" type="submit">Send</button></div>
       <p class="hint one-shot-status" role="status" aria-live="polite"></p>
       <section class="one-shot-result" hidden aria-live="polite"></section>
     </form>`;
   document.body.append(dialog);
-
   const style = document.createElement("style");
   style.textContent = `
     .one-shot-dialog { width:min(620px,calc(100vw - 28px)); max-height:min(86vh,900px); overflow:auto; }
@@ -1298,29 +1309,23 @@ function openOneShotDialog() {
     .one-shot-dialog .one-shot-result[hidden] { display:none; }
   `;
   document.head.append(style);
-
-  const agentSelect = dialog.querySelector(".one-shot-agent");
-  const familySelect = dialog.querySelector(".one-shot-family");
   const prompt = dialog.querySelector(".one-shot-prompt");
   const submit = dialog.querySelector(".one-shot-submit");
   const status = dialog.querySelector(".one-shot-status");
   const resultElement = dialog.querySelector(".one-shot-result");
-  const preferred = $("agent")?.value || state.agents[0]?.name || "";
-  agentSelect.innerHTML = state.agents.map(item => '<option value="' + escapeHtml(item.name) + '">' + escapeHtml(item.name) + '</option>').join("");
-  if (state.agents.some(item => item.name === preferred)) agentSelect.value = preferred;
-  familySelect.innerHTML = '<option value="">No family</option>' + state.families.map(item => '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</option>').join("");
-  familySelect.value = state.families.some(item => item.id === state.selectedFamilyId) ? state.selectedFamilyId : "";
+  const link = dialog.querySelector(".one-shot-config-link");
+  if (link) link.href = mobile ? "/mobile/profile#one-shot" : "/console/profile#one-shot";
+  const instance = { status:"idle", conversationId:null, runId:null, response:null, error:null, cleanupError:null, config:null };
 
-  const instance = { status:"idle", conversationId:null, runId:null, pollTimer:null, response:null, error:null, cleanupError:null };
   const render = () => {
     const active = instance.status !== "idle" && !oneShotTerminalStatuses.has(instance.status);
-    agentSelect.disabled = familySelect.disabled = prompt.disabled = submit.disabled = active;
+    prompt.disabled = submit.disabled = active || !instance.config?.one_shot_agent;
     submit.textContent = active ? "Running…" : "Send";
     status.textContent = active
       ? (instance.status === "queued" ? "Queued…" : "Running… You can close this window; execution will continue.")
-      : (instance.status === "completed" || oneShotTerminalStatuses.has(instance.status)
+      : (oneShotTerminalStatuses.has(instance.status)
         ? (instance.cleanupError ? "Execution finished, but temporary conversation cleanup failed: " + instance.cleanupError : "Execution finished. Temporary conversation is being removed.")
-        : "");
+        : (!instance.config?.one_shot_agent ? "Configure a one-shot agent in your profile to get started." : ""));
     if (instance.response || instance.error) {
       resultElement.hidden = false;
       resultElement.innerHTML = '<h4>' + (instance.error ? "Execution result" : "Result") + '</h4>' +
@@ -1328,7 +1333,6 @@ function openOneShotDialog() {
         (instance.error ? '<p class="error">' + escapeHtml(instance.error) + '</p>' : '');
     }
   };
-
   const poll = async () => {
     if (!instance.runId || oneShotTerminalStatuses.has(instance.status)) return;
     try {
@@ -1338,28 +1342,35 @@ function openOneShotDialog() {
       instance.error = run.error || null;
       render();
       if (oneShotTerminalStatuses.has(run.status)) return;
-    } catch (error) {
-      status.textContent = "Checking execution status… " + error.message;
-    }
-    instance.pollTimer = window.setTimeout(poll, 1200);
+    } catch (error) { status.textContent = "Checking execution status… " + error.message; }
+    window.setTimeout(poll, 1200);
   };
 
   dialog.querySelector(".one-shot-close").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  try {
+    instance.config = await api("/profile");
+  } catch (error) {
+    status.textContent = "Could not load your one-shot profile configuration: " + error.message;
+  }
+  render();
+  dialog.showModal();
+  prompt.focus();
   dialog.querySelector(".one-shot-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (instance.status !== "idle") return;
-    const agent = agentSelect.value;
-    const familyId = familySelect.value || null;
-    const input = prompt.value.trim();
-    if (!agent || !input) { status.textContent = "Choose an agent and enter a prompt."; return; }
+    const agent = instance.config?.one_shot_agent;
+    const familyId = instance.config?.one_shot_family_id || null;
+    const message = prompt.value.trim();
+    const input = [instance.config?.one_shot_prompt, message].map(value => (value || "").trim()).filter(Boolean).join("\n\n");
+    if (!agent || !message) { status.textContent = !agent ? "Configure a one-shot agent in your profile." : "Enter a prompt."; return; }
     instance.status = "creating";
-    agentSelect.disabled = familySelect.disabled = prompt.disabled = submit.disabled = true;
+    prompt.disabled = submit.disabled = true;
     status.textContent = "Preparing one-shot execution…";
     try {
-      const conversation = await api("/conversations", { method:"POST", body:JSON.stringify({agent, family_id:familyId}) });
+      const conversation = await api("/conversations", {method:"POST",body:JSON.stringify({agent,family_id:familyId})});
       instance.conversationId = conversation.id;
-      const submitted = await api("/conversations/" + encodeURIComponent(conversation.id) + "/runs", { method:"POST", body:JSON.stringify({input, one_shot:true}) });
+      const submitted = await api("/conversations/" + encodeURIComponent(conversation.id) + "/runs", {method:"POST",body:JSON.stringify({input,one_shot:true})});
       instance.runId = submitted.run_id;
       instance.status = submitted.status || "queued";
       render();
@@ -1374,9 +1385,6 @@ function openOneShotDialog() {
       render();
     }
   });
-
-  dialog.showModal();
-  prompt.focus();
 }
 
 installOneShotAction();
