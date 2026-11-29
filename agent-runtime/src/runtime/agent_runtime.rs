@@ -523,7 +523,9 @@ impl AgentRuntime {
             }),
             ..self.clone()
         };
-        runtime.resume(checkpoint, agent, context, cancellation).await
+        runtime
+            .resume(checkpoint, agent, context, cancellation)
+            .await
     }
 
     /// Runs an agent while forwarding each emitted runtime event to an additional sink.
@@ -1298,7 +1300,10 @@ mod family_context_tests {
 
 #[cfg(test)]
 mod checkpoint_resume_tests {
-    use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     use agent_models::ModelError;
     use async_trait::async_trait;
@@ -1307,8 +1312,8 @@ mod checkpoint_resume_tests {
     use uuid::Uuid;
 
     use crate::{
-        Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, Message,
-        ModelRequest, ModelTurn, RuntimeCheckpoint, ToolCall, ToolContext, ToolRegistry,
+        Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, Message, ModelRequest,
+        ModelTurn, RuntimeCheckpoint, ToolCall, ToolContext, ToolRegistry,
     };
 
     struct CapturingModel {
@@ -1337,7 +1342,9 @@ mod checkpoint_resume_tests {
             provider_metadata: None,
         };
         let mut messages = vec![
-            Message::User { content: "create an event".into() },
+            Message::User {
+                content: "create an event".into(),
+            },
             Message::Assistant {
                 content: None,
                 tool_calls: vec![call],
