@@ -3,7 +3,7 @@
 use super::AgentRuntimeResolver;
 use crate::{ExecutionOutcome, ExecutionReport, RunExecutor, RunId};
 use agent_runtime::{
-    CancellationToken, EventSink, Message, RunStatus as RuntimeRunStatus, ToolContext,
+    CancellationToken, EventSink, Message, RunStatus as RuntimeRunStatus, RuntimeCheckpoint, ToolContext,
 };
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -27,11 +27,30 @@ impl AgentRuntimeExecutor {
         context: ToolContext,
         cancellation: CancellationToken,
         event_sink: Option<Arc<dyn EventSink>>,
+        checkpoint: Option<RuntimeCheckpoint>,
     ) -> Result<ExecutionReport, String> {
         let resolved = self.resolver.resolve(&agent_name)?;
         let live_events = event_sink.is_some();
-        let result = match event_sink {
-            Some(event_sink) => {
+        let result = match (checkpoint, event_sink) {
+            (Some(checkpoint), Some(event_sink)) => {
+                resolved
+                    .runtime
+                    .resume_with_event_sink(
+                        checkpoint,
+                        &resolved.agent,
+                        context,
+                        cancellation,
+                        event_sink,
+                    )
+                    .await
+            }
+            (Some(checkpoint), None) => {
+                resolved
+                    .runtime
+                    .resume(checkpoint, &resolved.agent, context, cancellation)
+                    .await
+            }
+            (None, Some(event_sink)) => {
                 resolved
                     .runtime
                     .run_with_event_sink(
@@ -45,7 +64,7 @@ impl AgentRuntimeExecutor {
                     )
                     .await
             }
-            None => {
+            (None, None) => {
                 resolved
                     .runtime
                     .run(
@@ -114,6 +133,7 @@ impl RunExecutor for AgentRuntimeExecutor {
             context,
             cancellation,
             None,
+            None,
         )
         .await
     }
@@ -136,6 +156,29 @@ impl RunExecutor for AgentRuntimeExecutor {
             context,
             cancellation,
             Some(event_sink),
+            None,
+        )
+        .await
+    }
+
+    async fn resume(
+        &self,
+        checkpoint: RuntimeCheckpoint,
+        agent_name: String,
+        context: ToolContext,
+        cancellation: CancellationToken,
+        event_sink: Arc<dyn EventSink>,
+    ) -> Result<ExecutionReport, String> {
+        let run_id = RunId::from_uuid(checkpoint.run_id);
+        self.execute_inner(
+            run_id,
+            agent_name,
+            String::new(),
+            Vec::new(),
+            context,
+            cancellation,
+            Some(event_sink),
+            Some(checkpoint),
         )
         .await
     }
