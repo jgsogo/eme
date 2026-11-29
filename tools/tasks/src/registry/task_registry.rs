@@ -99,6 +99,34 @@ impl TaskRegistry {
         *registry.inner.tasks.write().map_err(lock_error)? = tasks;
         Ok(registry)
     }
+    /// Reassigns persisted tasks from a retired agent to its replacement.
+    pub fn reassign_agent(&self, old_agent: &str, new_agent: &str) -> Result<usize, TaskError> {
+        if old_agent == new_agent {
+            return Ok(0);
+        }
+
+        let mut tasks = self.inner.tasks.write().map_err(lock_error)?;
+        let mut migrating = tasks
+            .values()
+            .filter(|task| task.agent == old_agent)
+            .cloned()
+            .collect::<Vec<_>>();
+
+        for task in &mut migrating {
+            task.agent = new_agent.to_owned();
+            self.persist(task)?;
+        }
+
+        let count = migrating.len();
+        for task in migrating {
+            tasks.insert(task.id, task);
+        }
+        if count > 0 {
+            self.notify();
+        }
+        Ok(count)
+    }
+
     pub fn validate_agents(
         &self,
         names: impl IntoIterator<Item = String>,
