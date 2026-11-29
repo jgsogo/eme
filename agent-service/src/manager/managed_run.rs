@@ -14,6 +14,8 @@ pub(super) struct ManagedRun {
     pub(super) history: Vec<Message>,
     pub(super) context: ToolContext,
     pub(super) persisted_message_count: Option<u64>,
+    /// Number of transcript messages already durable before this execution continues.
+    pub(super) message_offset: usize,
     pub(super) resume_checkpoint: Option<RuntimeCheckpoint>,
     pub(super) event_sender: broadcast::Sender<(RunId, RunEvent)>,
 }
