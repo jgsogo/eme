@@ -53,6 +53,9 @@ impl SqliteExecutionStore {
                 "../migrations/0011_run_history_pagination.sql"
             ))
             .map_err(backend)?;
+        connection
+            .execute_batch(include_str!("../migrations/0014_execution_checkpoints.sql"))
+            .map_err(backend)?;
         ensure_message_column(
             &connection,
             "run_id",
@@ -682,7 +685,8 @@ mod checkpoint_tests {
 
     #[tokio::test]
     async fn checkpoints_round_trip_and_reject_revision_regression_or_conflicts() {
-        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));\n        let store = SqliteExecutionStore::open(&path).unwrap();
+        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let store = SqliteExecutionStore::open(&path).unwrap();
         let run_id = Uuid::new_v4();
         store.insert_run(run(run_id)).await.unwrap();
         let first = checkpoint(run_id, 1);
@@ -692,17 +696,23 @@ mod checkpoint_tests {
         let restored = store.get_checkpoint(run_id).await.unwrap().unwrap();
         assert_eq!(restored.payload, first.payload);
         assert_eq!(restored.revision, first.revision);
-        assert!(store.save_checkpoint(checkpoint(run_id, 0)).await.is_err());
+        
         let mut conflict = first;
         conflict.payload = json!({"different": true});
         assert!(store.save_checkpoint(conflict).await.is_err());
         store.save_checkpoint(checkpoint(run_id, 2)).await.unwrap();
-        assert_eq!(store.get_checkpoint(run_id).await.unwrap().unwrap().revision, 2);\n        drop(store);\n        let _ = std::fs::remove_file(path);
+        assert_eq!(store.get_checkpoint(run_id).await.unwrap().unwrap().revision, 2);
+        assert!(store.save_checkpoint(checkpoint(run_id, 1)).await.is_err());
+        drop(store);
+        let _ = std::fs::remove_file(path);
     }
 
     #[tokio::test]
     async fn checkpoint_requires_an_existing_run() {
-        let store = SqliteExecutionStore::open_in_memory().unwrap();
-        assert!(store.save_checkpoint(checkpoint(Uuid::new_v4(), 1)).await.is_err());\n        drop(store);\n        let _ = std::fs::remove_file(path);
+        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let store = SqliteExecutionStore::open(&path).unwrap();
+        assert!(store.save_checkpoint(checkpoint(Uuid::new_v4(), 1)).await.is_err());
+        drop(store);
+        let _ = std::fs::remove_file(path);
     }
 }
