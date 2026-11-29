@@ -614,3 +614,52 @@ impl ConversationMessageStore for SqliteExecutionStore {
         .collect()
     }
 }
+
+
+#[async_trait]
+impl crate::CheckpointStore for SqliteExecutionStore {
+    async fn save_checkpoint(&self, checkpoint: crate::ExecutionCheckpoint) -> Result<(), StorageError> {
+        checkpoint.validate().map_err(StorageError::Backend)?;
+        let payload = serde_json::to_string(&checkpoint.payload).map_err(|e| StorageError::Backend(e.to_string()))?;
+        let connection = self.connection.lock().await;
+        let existing: Option<(i64, String)> = connection.query_row(
+            "SELECT revision, payload_json FROM execution_checkpoints WHERE run_id = ?1",
+            [checkpoint.run_id.to_string()], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(backend)?;
+        if let Some((revision, existing_payload)) = existing {
+            if checkpoint.revision < revision as u64 {
+                return Err(StorageError::InvalidAssociation(format!("checkpoint revision regression for run {}", checkpoint.run_id)));
+            }
+            if checkpoint.revision == revision as u64 {
+                return if existing_payload == payload {
+                    Ok(())
+                } else {
+                    Err(StorageError::AlreadyExists(format!("conflicting checkpoint revision {} for run {}", revision, checkpoint.run_id)))
+                };
+            }
+        }
+        connection.execute(
+            "INSERT INTO execution_checkpoints (run_id, revision, schema_version, boundary, payload_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id) DO UPDATE SET revision=excluded.revision, schema_version=excluded.schema_version, boundary=excluded.boundary, payload_json=excluded.payload_json, created_at=excluded.created_at WHERE excluded.revision > execution_checkpoints.revision",
+            params![checkpoint.run_id.to_string(), checkpoint.revision as i64, checkpoint.schema_version as i64, checkpoint.boundary, payload, checkpoint.created_at.to_rfc3339()],
+        ).map_err(backend)?;
+        Ok(())
+    }
+
+    async fn get_checkpoint(&self, run_id: Uuid) -> Result<Option<crate::ExecutionCheckpoint>, StorageError> {
+        let connection = self.connection.lock().await;
+        let row: Option<(i64, i64, String, String, String)> = connection.query_row(
+            "SELECT revision, schema_version, boundary, payload_json, created_at FROM execution_checkpoints WHERE run_id = ?1",
+            [run_id.to_string()], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+        ).optional().map_err(backend)?;
+        row.map(|(revision, schema_version, boundary, payload, created_at)| {
+            Ok(crate::ExecutionCheckpoint {
+                run_id,
+                revision: u64::try_from(revision).map_err(|e| StorageError::Backend(e.to_string()))?,
+                schema_version: u32::try_from(schema_version).map_err(|e| StorageError::Backend(e.to_string()))?,
+                boundary,
+                payload: serde_json::from_str(&payload).map_err(|e| StorageError::Backend(e.to_string()))?,
+                created_at: parse_time(&created_at)?,
+            })
+        }).transpose()
+    }
+}
