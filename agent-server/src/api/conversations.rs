@@ -18,11 +18,11 @@ use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path},
 };
-use agent_runtime::{Message, ToolContext};
+use agent_runtime::{ArtifactScope, Message, ToolContext};
 use agent_service::{FamilyService, FamilyServiceError, RunManager, RunStatus, SubmitRunError};
 use agent_storage::{
     Conversation, ConversationId, ConversationStoreError, FamilyId, FileUserIdentityStore,
-    SqliteConversationStore, SqliteExecutionStore, UserId, UserIdentityStore,
+    SqliteArtifactStore, SqliteConversationStore, SqliteExecutionStore, UserId, UserIdentityStore,
 };
 
 use super::types::{AgentCatalog, GetRunResponse, SubmitRunResponse};
@@ -309,7 +309,9 @@ async fn delete_conversation(
     request: HttpRequest,
     auth: Data<crate::auth::TelegramAuth>,
     store: Data<Arc<SqliteConversationStore>>,
+    artifacts: Data<Arc<SqliteArtifactStore>>,
     manager: Data<RunManager>,
+    identities: Data<Arc<FileUserIdentityStore>>,
     conversation_id: Path<String>,
 ) -> impl Responder {
     let owner = match authenticated_owner(&request, &auth) {
@@ -321,25 +323,52 @@ async fn delete_conversation(
         Err(_) => return HttpResponse::BadRequest().body("invalid conversation identifier"),
     };
 
-    match store.get(id) {
-        Ok(conversation) if conversation.owner == owner => {}
+    let subject = match owner.strip_prefix("telegram:") {
+        Some(subject) if !subject.is_empty() => subject,
+        _ => return HttpResponse::Unauthorized().finish(),
+    };
+    let identity = match identities.find_identity("telegram", subject) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => return HttpResponse::Unauthorized().finish(),
+        Err(_) => return HttpResponse::InternalServerError().finish(),
+    };
+    let artifact_owner_id = identity.user_id.to_string();
+
+    // Permit retries after the conversation was soft-deleted but artifact
+    // cleanup failed. The exact owner/scope pair prevents cross-user deletion.
+    let conversation_exists = match store.get(id) {
+        Ok(conversation) if conversation.owner == owner => true,
         Ok(_) => return HttpResponse::NotFound().finish(),
+        Err(ConversationStoreError::NotFound(_)) => false,
         Err(error) => return conversation_error(error),
+    };
+
+    if conversation_exists {
+        if let Err(error) = manager
+            .cancel_conversation(
+                uuid::Uuid::parse_str(&id.to_string()).expect("ConversationId is a UUID"),
+            )
+            .await
+        {
+            tracing::error!(conversation_id = %id, %error, "failed to stop conversation runs before deletion");
+            return HttpResponse::InternalServerError().body("could not stop conversation runs");
+        }
+
+        if let Err(error) = store.delete(&owner, id) {
+            return conversation_error(error);
+        }
     }
 
-    if let Err(error) = manager
-        .cancel_conversation(
-            uuid::Uuid::parse_str(&id.to_string()).expect("ConversationId is a UUID"),
-        )
-        .await
-    {
-        tracing::error!(conversation_id = %id, %error, "failed to stop conversation runs before deletion");
-        return HttpResponse::InternalServerError().body("could not stop conversation runs");
-    }
-
-    match store.delete(&owner, id) {
-        Ok(()) => HttpResponse::NoContent().finish(),
-        Err(error) => conversation_error(error),
+    let scope = ArtifactScope::Conversation {
+        conversation_id: id.to_string(),
+    };
+    match artifacts.delete_scope(&artifact_owner_id, &scope).await {
+        Ok(_) => HttpResponse::NoContent().finish(),
+        Err(error) => {
+            tracing::error!(conversation_id = %id, %error, "conversation was removed but artifact cleanup failed");
+            HttpResponse::InternalServerError()
+                .body("conversation was removed but artifact cleanup failed; retry deletion")
+        }
     }
 }
 
