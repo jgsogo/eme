@@ -1,7 +1,9 @@
 //! In-memory registration, schema validation, and execution of tool implementations.
 
 use super::{RegisteredTool, Tool, ToolDispatcher, ToolError};
-use crate::{ToolContext, ToolDefinition};
+use crate::{
+    ArtifactAccess, ArtifactAccessContext, ArtifactStore, ToolContext, ToolDefinition,
+};
 use agent_config::{ConfigError, read_toml};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -11,11 +13,21 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 #[derive(Default)]
 pub struct ToolRegistry {
     tools: BTreeMap<String, RegisteredTool>,
+    artifact_store: Option<Arc<dyn ArtifactStore>>,
 }
 
 impl ToolRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Configures the store used to create scoped artifact access for tool calls.
+    ///
+    /// The store is optional so existing hosts and tools retain their current
+    /// behaviour until artifact support is explicitly enabled.
+    pub fn with_artifact_store(mut self, store: Arc<dyn ArtifactStore>) -> Self {
+        self.artifact_store = Some(store);
+        self
     }
 
     /// Load a tool definition from TOML and register it with its implementation.
@@ -133,7 +145,20 @@ impl ToolDispatcher for ToolRegistry {
             });
         }
 
-        tool.implementation.execute(context, arguments).await
+        let mut tool_context = context.clone();
+        tool_context.artifacts = self.artifact_store.as_ref().and_then(|store| {
+            let principal_id = tool_context.user_id.clone()?;
+            Some(ArtifactAccess::new(
+                Arc::clone(store),
+                ArtifactAccessContext {
+                    principal_id,
+                    conversation_id: tool_context.conversation_id.clone(),
+                    run_id: tool_context.run_id,
+                },
+            ))
+        });
+
+        tool.implementation.execute(&tool_context, arguments).await
     }
 }
 
@@ -246,6 +271,131 @@ mod registration_tests {
             captured_context.lock().unwrap().as_ref(),
             Some(&(None, None))
         );
+    }
+
+
+    struct ArtifactReader;
+
+    #[async_trait]
+    impl Tool for ArtifactReader {
+        async fn execute(
+            &self,
+            context: &ToolContext,
+            arguments: Value,
+        ) -> Result<String, ToolError> {
+            let reference = serde_json::from_value(
+                arguments.get("artifact").cloned().ok_or_else(|| {
+                    ToolError::Execution("missing artifact reference".into())
+                })?,
+            )
+            .map_err(|error| ToolError::Execution(error.to_string()))?;
+            let access = context.artifacts.as_ref().ok_or_else(|| {
+                ToolError::Execution("artifact access is not configured".into())
+            })?;
+            let artifact = access
+                .get(&reference)
+                .await
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            Ok(artifact.value.to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn injects_scoped_artifact_access_into_tools() {
+        use crate::{
+            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
+            InMemoryArtifactStore, NewArtifact,
+        };
+
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let access = crate::ArtifactAccessContext {
+            principal_id: "user-42".into(),
+            conversation_id: Some("conversation-7".into()),
+            run_id: Some(uuid::Uuid::from_u128(7)),
+        };
+        let descriptor = store
+            .create(
+                &access,
+                NewArtifact {
+                    type_id: "test.value".into(),
+                    schema_version: 1,
+                    description: "Test value".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-7".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: Some(uuid::Uuid::from_u128(7)),
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    value: serde_json::json!({"answer": 42}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        registry
+            .register(
+                ToolDefinition {
+                    name: "read_artifact".into(),
+                    description: "Reads a referenced artifact".into(),
+                    parameters: serde_json::json!({
+                        "type": "object",
+                        "properties": {
+                            "artifact": {"type": "object"}
+                        },
+                        "required": ["artifact"],
+                        "additionalProperties": false
+                    }),
+                },
+                ArtifactReader,
+            )
+            .unwrap();
+
+        let context = ToolContext {
+            user_id: Some("user-42".into()),
+            conversation_id: Some("conversation-7".into()),
+            run_id: Some(uuid::Uuid::from_u128(8)),
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(
+                &context,
+                "read_artifact",
+                serde_json::json!({
+                    "artifact": serde_json::to_value(descriptor.reference).unwrap()
+                }),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result, r#"{"answer":42}"#);
+    }
+
+    #[tokio::test]
+    async fn tools_without_authenticated_principal_do_not_receive_artifact_access() {
+        use crate::{ArtifactStore, InMemoryArtifactStore};
+
+        let mut registry =
+            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "read_artifact".into(),
+                    description: "Reads a referenced artifact".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                ArtifactReader,
+            )
+            .unwrap();
+
+        let error = registry
+            .execute(&ToolContext::default(), "read_artifact", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ToolError::Execution(message) if message.contains("not configured")));
     }
 
     #[test]
