@@ -30,7 +30,7 @@ pub use usage_store::UsageStore;
 
 /// Combined persistence interface required by the run coordinator.
 pub trait ExecutionStore:
-    RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore + CheckpointStore + CheckpointStore
+    RunStore + RunEventStore + ConversationMessageStore + UsageStore + TaskRunStore + CheckpointStore
 {
 }
 impl<T> ExecutionStore for T where
