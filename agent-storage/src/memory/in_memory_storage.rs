@@ -308,7 +308,6 @@ impl UsageStore for InMemoryStorage {
     }
 }
 
-
 #[async_trait]
 impl CheckpointStore for InMemoryStorage {
     async fn save_checkpoint(&self, checkpoint: ExecutionCheckpoint) -> Result<(), StorageError> {
