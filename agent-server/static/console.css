@@ -1507,12 +1507,12 @@ body[data-page="conversations"] #conversations-table-body {
 
 /* Desktop conversations: give detail cards a little more vertical breathing room. */
 @media (min-width: 761px) {
-  body:not([data-layout="mobile"]) [data-page="conversations"] .conversation-item-card {
+  body:not([data-layout="mobile"])[data-page="conversations"] .conversation-item-card {
     min-height: 148px;
     padding: 18px 16px;
     gap: 12px;
   }
-  body:not([data-layout="mobile"]) [data-page="conversations"] .conversation-card-footer {
+  body:not([data-layout="mobile"])[data-page="conversations"] .conversation-card-footer {
     gap: 10px;
   }
 }
