@@ -3,7 +3,7 @@
 use crate::{Run, RunEvent, RunEventKind, RunId};
 use agent_runtime::{
     CancellationToken, Message, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
-    RuntimeCheckpoint, ToolContext,
+    Artifact, RuntimeCheckpoint, ToolContext,
 };
 use tokio::sync::broadcast;
 
@@ -12,6 +12,8 @@ pub(super) struct ManagedRun {
     pub(super) cancellation: CancellationToken,
     pub(super) events: Vec<RunEvent>,
     pub(super) history: Vec<Message>,
+    /// Structured outputs retained only in memory for trusted host consumers.
+    pub(super) artifacts: Vec<Artifact>,
     pub(super) context: ToolContext,
     pub(super) persisted_message_count: Option<u64>,
     /// Number of transcript messages already durable before this execution continues.
@@ -255,6 +257,7 @@ mod tests {
             cancellation: CancellationToken::new(),
             events: Vec::new(),
             history: Vec::new(),
+            artifacts: Vec::new(),
             context: ToolContext::default(),
             persisted_message_count: None,
             message_offset: 0,
