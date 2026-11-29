@@ -299,3 +299,36 @@ fn initial_cron_occurrence_respects_timezone_across_daylight_saving() {
             .to_utc()
     );
 }
+
+#[test]
+fn reassigning_agent_preserves_persisted_scheduled_tasks() {
+    let directory = temp_dir();
+    fs::write(
+        directory.join("daily.toml"),
+        r#"
+name = "daily"
+agent = "assistant"
+prompt = "prepare report"
+schedule = "0 0 8 * * *"
+timezone = "Europe/Madrid"
+"#,
+    )
+    .unwrap();
+
+    let registry = TaskRegistry::load(&directory).unwrap();
+    let before = registry.snapshot();
+    assert_eq!(before.len(), 1);
+    let task_id = before[0].id;
+
+    assert_eq!(registry.reassign_agent("assistant", "secretario").unwrap(), 1);
+    assert_eq!(registry.snapshot()[0].agent, "secretario");
+    assert_eq!(registry.reassign_agent("assistant", "secretario").unwrap(), 0);
+
+    let reopened = TaskRegistry::load(&directory).unwrap();
+    let migrated = reopened.snapshot();
+    assert_eq!(migrated.len(), 1);
+    assert_eq!(migrated[0].id, task_id);
+    assert_eq!(migrated[0].agent, "secretario");
+
+    fs::remove_dir_all(directory).unwrap();
+}
