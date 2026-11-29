@@ -822,7 +822,7 @@ impl RunManager {
                 if stored.status == StoredRunStatus::Running {
                     return Err("running run has no safe checkpoint and requires intervention".into());
                 }
-                let history = if let Some(conversation_id) = stored.conversation_id {
+                let (history, count) = if let Some(conversation_id) = stored.conversation_id {
                     let messages = storage
                         .list_messages(conversation_id)
                         .await
@@ -835,23 +835,18 @@ impl RunManager {
                     if content != &stored.input {
                         return Err("queued run input does not match the durable transcript".into());
                     }
-                    messages
-                        .into_iter()
-                        .take_while(|message| message.sequence + 1 < messages.len() as u64)
-                        .map(|message| message.message)
-                        .collect::<Vec<_>>()
+                    let count = messages.len() as u64;
+                    let history_len = messages.len().saturating_sub(1);
+                    (
+                        messages
+                            .into_iter()
+                            .take(history_len)
+                            .map(|message| message.message)
+                            .collect::<Vec<_>>(),
+                        Some(count),
+                    )
                 } else {
-                    Vec::new()
-                };
-                let persisted_count = stored
-                    .conversation_id
-                    .map(|conversation_id| async {
-                        storage.list_messages(conversation_id).await
-                    });
-                let count = if let Some(future) = persisted_count {
-                    Some(future.await.map_err(|error| error.to_string())?.len() as u64)
-                } else {
-                    None
+                    (Vec::new(), None)
                 };
                 let offset = history.len() + 1;
                 (history, offset, count, None)
