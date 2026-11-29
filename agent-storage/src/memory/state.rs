@@ -1,6 +1,6 @@
 //! Internal maps backing the in-memory storage implementation.
 
-use crate::{StoredMessage, StoredRun, StoredRunEvent};
+use crate::{ExecutionCheckpoint, StoredMessage, StoredRun, StoredRunEvent};
 use agent_metering::{ModelPricing, UsageRecord};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -13,4 +13,5 @@ pub(super) struct State {
     pub(super) usage: HashMap<Uuid, UsageRecord>,
     pub(super) pricing: HashMap<(String, String, String), ModelPricing>,
     pub(super) task_runs: HashMap<Uuid, Uuid>,
+    pub(super) checkpoints: HashMap<Uuid, ExecutionCheckpoint>,
 }
