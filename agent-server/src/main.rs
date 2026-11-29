@@ -92,6 +92,12 @@ async fn main() -> Result<()> {
 
     let task_registry =
         TaskRegistry::load(args.data_dir.join("tasks")).context("loading scheduled tasks")?;
+    let reassigned_tasks = task_registry
+        .reassign_agent("assistant", "secretario")
+        .context("reassigning scheduled tasks from retired assistant agent")?;
+    if reassigned_tasks > 0 {
+        info!(count = reassigned_tasks, "scheduled tasks reassigned to Secretario");
+    }
 
     let meal_planner_config = match args.meal_planner_database {
         Some(path) => MealPlannerConfig::new(path)?,
@@ -199,6 +205,12 @@ async fn main() -> Result<()> {
             import_report.invalid_documents.len(),
             import_report.invalid_active_entries.len()
         );
+    }
+    let reassigned_conversations = conversation_store
+        .reassign_agent("assistant", "secretario")
+        .context("reassigning conversations from retired assistant agent")?;
+    if reassigned_conversations > 0 {
+        info!(count = reassigned_conversations, "conversations reassigned to Secretario");
     }
     let execution_store = Arc::new(
         SqliteExecutionStore::open(&conversation_database)
