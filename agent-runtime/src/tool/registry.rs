@@ -104,6 +104,10 @@ impl ToolDispatcher for ToolRegistry {
         self.definition(name)
     }
 
+    fn timeout(&self, name: &str) -> Option<std::time::Duration> {
+        self.tools.get(name)?.implementation.timeout()
+    }
+
     async fn execute(
         &self,
         context: &ToolContext,
