@@ -370,7 +370,7 @@ impl ArtifactStore for InMemoryArtifactStore {
             .metadata
             .expires_at
             .as_ref()
-            .is_some_and(|expires_at| *expires_at <= Utc::now())
+            .is_some_and(|expires_at| expires_at <= &Utc::now())
         {
             return Err(ArtifactError::Expired);
         }
