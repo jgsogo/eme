@@ -101,6 +101,7 @@ pub struct ArtifactMetadata {
     pub validation: ArtifactValidation,
     pub created_at: DateTime<Utc>,
     /// Optional retention deadline. Expired artifacts cannot be resolved.
+    #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
 }
 
@@ -129,7 +130,7 @@ impl Artifact {
             description: self.metadata.description.clone(),
             validation: self.metadata.validation,
             created_at: self.metadata.created_at,
-            expires_at: self.metadata.expires_at,
+            expires_at: self.metadata.expires_at.clone(),
         }
     }
 }
@@ -141,6 +142,7 @@ pub struct ArtifactDescriptor {
     pub description: String,
     pub validation: ArtifactValidation,
     pub created_at: DateTime<Utc>,
+    #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
 }
 
@@ -154,6 +156,7 @@ pub struct NewArtifact {
     pub provenance: ArtifactProvenance,
     pub validation: ArtifactValidation,
     /// Optional absolute expiry time. `None` means no automatic expiry.
+    #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
     pub value: Value,
 }
@@ -362,10 +365,15 @@ impl ArtifactStore for InMemoryArtifactStore {
             return Err(ArtifactError::AccessDenied);
         }
 
-        if artifact.metadata.expires_at.is_some_and(|expires_at| expires_at <= Utc::now()) {
+        Self::validate_scope(access, &artifact.metadata.scope)?;
+        if artifact
+            .metadata
+            .expires_at
+            .as_ref()
+            .is_some_and(|expires_at| *expires_at <= Utc::now())
+        {
             return Err(ArtifactError::Expired);
         }
-        Self::validate_scope(access, &artifact.metadata.scope)?;
 
         if reference.type_id != artifact.metadata.type_id {
             return Err(ArtifactError::TypeMismatch);
