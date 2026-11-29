@@ -618,7 +618,6 @@ impl ConversationMessageStore for SqliteExecutionStore {
     }
 }
 
-
 #[async_trait]
 impl crate::CheckpointStore for SqliteExecutionStore {
     async fn save_checkpoint(
@@ -695,19 +694,21 @@ impl crate::CheckpointStore for SqliteExecutionStore {
             .optional()
             .map_err(backend)?;
 
-        row.map(|(revision, schema_version, boundary, payload, created_at)| {
-            Ok(crate::ExecutionCheckpoint {
-                run_id,
-                revision: u64::try_from(revision)
-                    .map_err(|error| StorageError::Backend(error.to_string()))?,
-                schema_version: u32::try_from(schema_version)
-                    .map_err(|error| StorageError::Backend(error.to_string()))?,
-                boundary,
-                payload: serde_json::from_str(&payload)
-                    .map_err(|error| StorageError::Backend(error.to_string()))?,
-                created_at: parse_time(&created_at)?,
-            })
-        })
+        row.map(
+            |(revision, schema_version, boundary, payload, created_at)| {
+                Ok(crate::ExecutionCheckpoint {
+                    run_id,
+                    revision: u64::try_from(revision)
+                        .map_err(|error| StorageError::Backend(error.to_string()))?,
+                    schema_version: u32::try_from(schema_version)
+                        .map_err(|error| StorageError::Backend(error.to_string()))?,
+                    boundary,
+                    payload: serde_json::from_str(&payload)
+                        .map_err(|error| StorageError::Backend(error.to_string()))?,
+                    created_at: parse_time(&created_at)?,
+                })
+            },
+        )
         .transpose()
     }
 }
@@ -747,8 +748,7 @@ mod checkpoint_tests {
 
     #[tokio::test]
     async fn checkpoints_round_trip_and_reject_revision_regression_or_conflicts() {
-        let path = std::env::temp_dir()
-            .join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
         let store = SqliteExecutionStore::open(&path).unwrap();
         let run_id = Uuid::new_v4();
         store.insert_run(run(run_id)).await.unwrap();
@@ -768,7 +768,12 @@ mod checkpoint_tests {
 
         store.save_checkpoint(checkpoint(run_id, 2)).await.unwrap();
         assert_eq!(
-            store.get_checkpoint(run_id).await.unwrap().unwrap().revision,
+            store
+                .get_checkpoint(run_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .revision,
             2
         );
         assert!(store.save_checkpoint(checkpoint(run_id, 1)).await.is_err());
