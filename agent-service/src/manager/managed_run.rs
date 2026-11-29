@@ -257,6 +257,7 @@ mod tests {
             history: Vec::new(),
             context: ToolContext::default(),
             persisted_message_count: None,
+            message_offset: 0,
             resume_checkpoint: None,
             event_sender,
         };
