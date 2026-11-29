@@ -37,6 +37,7 @@ impl RunExecutor for TranscriptExecutor {
             outcome: ExecutionOutcome::Completed(Some("persisted answer".into())),
             runtime_events: Vec::new(),
             messages: Some(history),
+            artifacts: Vec::new(),
         })
     }
 }
@@ -182,6 +183,7 @@ impl RunExecutor for LiveEventExecutor {
             outcome: ExecutionOutcome::Completed(Some("done".into())),
             runtime_events: Vec::new(),
             messages: Some(history),
+            artifacts: Vec::new(),
         })
     }
 }
@@ -588,6 +590,7 @@ async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
                 outcome: ExecutionOutcome::Completed(Some("resumed answer".into())),
                 runtime_events: Vec::new(),
                 messages: Some(messages),
+            artifacts: Vec::new(),
             })
         }
     }
