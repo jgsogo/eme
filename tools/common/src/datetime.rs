@@ -221,4 +221,47 @@ mod tests {
     async fn custom_parse() {
         assert!(ParseDateTime.execute(&ToolContext::default(), json!({"value":"15/01/2026 12:30","format":"%d/%m/%Y %H:%M","timezone":"Europe/Madrid"})).await.is_ok());
     }
+
+    #[tokio::test]
+    async fn parsed_datetime_returns_a_scoped_artifact_reference() {
+        use agent_runtime::{InMemoryArtifactStore, ToolDispatcher, ToolRegistry};
+        use std::sync::Arc;
+        use uuid::Uuid;
+
+        let mut registry = ToolRegistry::new()
+            .with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                agent_runtime::ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type":"object"}),
+                },
+                ParseDateTime,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(Uuid::from_u128(1)),
+            ..ToolContext::default()
+        };
+
+        let result = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value":"2026-12-02T09:30:00","timezone":"Europe/Madrid"}),
+            )
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+
+        assert_eq!(result["date"], "2026-12-02");
+        assert_eq!(
+            result["artifact"]["reference"]["type_id"],
+            "temporal.resolved_datetime"
+        );
+        assert_eq!(result["artifact"]["validation"], "validated");
+    }
 }
