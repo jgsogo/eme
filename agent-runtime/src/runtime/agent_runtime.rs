@@ -27,10 +27,7 @@ const TOOL_OUTPUT_TRUNCATED: &str = "\n[tool output truncated]";
 const MAX_MODEL_ARTIFACT_DESCRIPTORS: usize = 16;
 const MAX_ARTIFACT_DESCRIPTION_CHARS: usize = 240;
 
-async fn artifact_context(
-    access: Option<&ArtifactAccess>,
-    messages: &[Message],
-) -> Option<String> {
+async fn artifact_context(access: Option<&ArtifactAccess>, messages: &[Message]) -> Option<String> {
     let access = access?;
     let mut seen = HashSet::new();
     let mut descriptors: Vec<ArtifactDescriptor> = Vec::new();
@@ -1162,7 +1159,10 @@ mod family_context_tests {
                 run_id: None,
             },
         );
-        assert!(artifact_context(Some(&other_access), &messages).await.is_none());
+        assert!(
+            artifact_context(Some(&other_access), &messages)
+                .await
+                .is_none()
+        );
     }
-
 }
