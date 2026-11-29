@@ -22,7 +22,7 @@ pub use connected_calendar::{
     SqliteConnectedCalendarStore,
 };
 pub use contracts::{
-    ConversationMessageStore, ExecutionStore, ModelCatalogOverrideStore, RunEventStore, RunStore,
+    CheckpointStore, ExecutionCheckpoint, ConversationMessageStore, ExecutionStore, ModelCatalogOverrideStore, RunEventStore, RunStore,
     StorageError, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus, TaskRunStore,
     UsageStore,
 };
