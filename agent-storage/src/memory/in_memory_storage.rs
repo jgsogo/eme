@@ -2,8 +2,8 @@
 
 use super::State;
 use crate::{
-    ConversationMessageStore, RunEventStore, RunStore, StorageError, StoredMessage, StoredRun,
-    StoredRunEvent, TaskRunStore, UsageStore,
+    CheckpointStore, ConversationMessageStore, ExecutionCheckpoint, RunEventStore, RunStore,
+    StorageError, StoredMessage, StoredRun, StoredRunEvent, TaskRunStore, UsageStore,
 };
 use agent_metering::{ModelPricing, UsageRecord};
 use async_trait::async_trait;
@@ -305,5 +305,45 @@ impl UsageStore for InMemoryStorage {
                 .then_with(|| left.version.cmp(&right.version))
         });
         Ok(prices)
+    }
+}
+
+#[async_trait]
+impl CheckpointStore for InMemoryStorage {
+    async fn save_checkpoint(&self, checkpoint: ExecutionCheckpoint) -> Result<(), StorageError> {
+        checkpoint.validate().map_err(StorageError::Backend)?;
+        let mut state = self.state.write().await;
+        if !state.runs.contains_key(&checkpoint.run_id) {
+            return Err(StorageError::NotFound(format!("run {}", checkpoint.run_id)));
+        }
+
+        if let Some(existing) = state.checkpoints.get(&checkpoint.run_id) {
+            if checkpoint.revision < existing.revision {
+                return Err(StorageError::InvalidAssociation(format!(
+                    "checkpoint revision regression for run {}",
+                    checkpoint.run_id
+                )));
+            }
+            if checkpoint.revision == existing.revision {
+                return if checkpoint == *existing {
+                    Ok(())
+                } else {
+                    Err(StorageError::AlreadyExists(format!(
+                        "conflicting checkpoint revision {} for run {}",
+                        checkpoint.revision, checkpoint.run_id
+                    )))
+                };
+            }
+        }
+
+        state.checkpoints.insert(checkpoint.run_id, checkpoint);
+        Ok(())
+    }
+
+    async fn get_checkpoint(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Option<ExecutionCheckpoint>, StorageError> {
+        Ok(self.state.read().await.checkpoints.get(&run_id).cloned())
     }
 }
