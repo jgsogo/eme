@@ -4,15 +4,12 @@ use std::{path::Path, sync::Arc};
 
 use agent_runtime::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactStore,
-    ArtifactValidation, NewArtifact,
+    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, NewArtifact,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Mutex;
-use uuid::Uuid;
-
 #[derive(Clone)]
 pub struct SqliteArtifactStore {
     connection: Arc<Mutex<Connection>>,
@@ -306,7 +303,9 @@ impl ArtifactStore for SqliteArtifactStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_runtime::{ArtifactProvenance, ArtifactValidation};
     use serde_json::json;
+    use uuid::Uuid;
 
     fn access() -> ArtifactAccessContext {
         ArtifactAccessContext {
