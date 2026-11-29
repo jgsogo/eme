@@ -450,6 +450,7 @@ pub(super) async fn handle_message(
                 families: family_contexts,
                 conversation_id: Some(conversation.id.to_string()),
                 run_id: None,
+                ..ToolContext::default()
             },
         )
         .await
@@ -614,6 +615,7 @@ async fn handle_one_shot(
         families: Vec::new(),
         conversation_id: Some(conversation.id.to_string()),
         run_id: None,
+        ..ToolContext::default()
     };
     match manager
         .submit(agent.to_owned(), input, Vec::new(), context)
