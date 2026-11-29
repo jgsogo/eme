@@ -784,8 +784,7 @@ mod checkpoint_tests {
 
     #[tokio::test]
     async fn checkpoint_requires_an_existing_run() {
-        let path = std::env::temp_dir()
-            .join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("eme-checkpoints-{}.sqlite", Uuid::new_v4()));
         let store = SqliteExecutionStore::open(&path).unwrap();
         assert!(
             store
