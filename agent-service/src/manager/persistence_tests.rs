@@ -529,7 +529,10 @@ async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
     let manager = RunManager::new(Arc::new(TranscriptExecutor), 1, 2)
         .unwrap()
         .with_storage(storage.clone());
-    let decision = manager.inspect_recovery(RunId::from_uuid(run_id)).await.unwrap();
+    let decision = manager
+        .inspect_recovery(RunId::from_uuid(run_id))
+        .await
+        .unwrap();
     assert!(matches!(
         decision,
         Some(agent_runtime::CheckpointRecovery::Resume(recovered))
@@ -543,10 +546,7 @@ async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
 
 #[tokio::test]
 async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
-    let directory = std::env::temp_dir().join(format!(
-        "eme-recovery-intervention-{}",
-        Uuid::new_v4()
-    ));
+    let directory = std::env::temp_dir().join(format!("eme-recovery-intervention-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let database = directory.join("executions.sqlite");
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
