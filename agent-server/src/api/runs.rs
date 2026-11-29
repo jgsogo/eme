@@ -460,6 +460,40 @@ async fn get_run(
     }
 }
 
+#[get("/{run_id}/artifacts")]
+async fn get_run_artifacts(
+    request: HttpRequest,
+    auth: Option<Data<crate::auth::TelegramAuth>>,
+    store: Option<Data<Arc<SqliteConversationStore>>>,
+    manager: Data<RunManager>,
+    run_id: Path<String>,
+) -> impl Responder {
+    let run_id = match RunId::from_str(&run_id) {
+        Ok(run_id) => run_id,
+        Err(_) => return HttpResponse::BadRequest().body("invalid run identifier"),
+    };
+
+    let Some(run) = manager.get(run_id).await else {
+        return HttpResponse::NotFound().finish();
+    };
+    if !owns_run(
+        &run,
+        &request,
+        auth.as_deref().map(|value| &**value),
+        store.as_ref().map(|value| value.get_ref().as_ref()),
+    ) {
+        return HttpResponse::NotFound().finish();
+    }
+
+    if run.status != RunStatus::Completed {
+        return HttpResponse::Ok().json(Vec::<agent_runtime::Artifact>::new());
+    }
+
+    // Artifacts are transient service outputs. A completed run recovered from
+    // durable storage after a restart legitimately has no in-memory payloads.
+    HttpResponse::Ok().json(manager.artifacts(run_id).await.unwrap_or_default())
+}
+
 #[get("/{run_id}/events")]
 async fn get_run_events(
     request: HttpRequest,
@@ -702,6 +736,7 @@ pub fn runs_api() -> Scope {
         .service(get_run_usage)
         .service(submit_run)
         .service(get_run)
+        .service(get_run_artifacts)
         .service(get_run_events)
         .service(stream_run_events)
         .service(cancel_run)
