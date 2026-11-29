@@ -138,6 +138,7 @@ async fn trusted_context_survives_queue_and_reaches_executor() {
         families: Vec::new(),
         conversation_id: Some("conversation-1".into()),
         run_id: None,
+        ..ToolContext::default()
     };
 
     let run_id = manager

@@ -442,6 +442,8 @@ impl AgentRuntime {
         cancellation: CancellationToken,
     ) -> Result<RunResult, RunFailure> {
         context.run_id = Some(run_id);
+        context.agent_id = Some(agent.id.clone());
+        context.cancellation = Some(cancellation.clone());
         let deadline = self
             .timeout
             .map(|timeout| tokio::time::Instant::now() + timeout);
@@ -711,7 +713,8 @@ impl AgentRuntime {
                     }
                 };
 
-                let tool_deadline = tokio::time::Instant::now() + self.tool_timeout;
+                let tool_timeout = self.tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
+                let tool_deadline = tokio::time::Instant::now() + tool_timeout;
                 let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
                     run_deadline.min(tool_deadline)
                 });
@@ -729,7 +732,7 @@ impl AgentRuntime {
                             &mut events,
                         ));
                     }
-                    Err(_) => Err(RuntimeError::Timeout(self.tool_timeout)),
+                    Err(_) => Err(RuntimeError::Timeout(tool_timeout)),
                 };
 
                 self.emit_event(

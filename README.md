@@ -143,6 +143,68 @@ The `basic_agent` example demonstrates an end-to-end agent workflow:
 
 The example includes an addition tool and demonstrates tool-failure recovery: a deprecated tool returns an error, the model receives that error, and it can select an alternative tool.
 
+## Agent delegation
+
+Agents can delegate specialized work to other configured agents through the built-in
+`delegate_agent` capability. Delegation is synchronous from the parent's
+perspective: the parent waits for the child run, receives its result, and then
+continues its own conversation.
+
+A parent must explicitly grant delegation targets in its agent definition:
+
+```toml
+# data/agents/secretario.toml
+
+name = "secretario"
+description = "The family's personal assistant and main coordinator."
+capabilities = ["chat", "reasoning", "tool_calling"]
+instructions = "Coordinate requests and delegate specialized work when useful."
+allowed_delegates = ["alfred", "arguiñano", "pregonero", "spielberg"]
+max_delegation_depth = 1
+max_iterations = 14
+```
+
+The child is an ordinary agent definition with its own instructions, model
+capabilities, and tool grants:
+
+```toml
+# data/agents/spielberg.toml
+
+name = "spielberg"
+description = "Movie and TV specialist."
+capabilities = ["chat", "reasoning", "tool_calling"]
+instructions = "Research the assigned title and return a concise, sourced recommendation."
+tools = ["media_search", "media_details", "media_availability"]
+max_iterations = 14
+```
+
+The configured family agents use `secretario` as the main entry point:
+
+- `secretario`: personal assistance, request routing, tasks, notes and calendars.
+- `adso`: books, reading recommendations, personal collections, library catalogues and copy availability.
+- `arguiñano`: recipes, meal planning, school menus, participation and shopping lists.
+- `alfred`: connected-home monitoring and control through Home Assistant.
+- `pregonero`: general internet research and family communications.
+- `spielberg`: films, series, recommendations, watchlists and viewing history.
+
+The former `assistant` agent has been retired. On startup, the server reassigns its
+stored conversations, scheduled tasks and one-shot profile preferences to
+`secretario`; conversation messages and execution history are preserved.
+
+The runtime exposes `delegate_agent` only to agents with configured
+`allowed_delegates`. The requested target is checked against that allow-list
+at execution time; unknown targets and invalid delegation depth are rejected.
+The child receives a fresh conversation, its own agent instructions and tool
+allow-list, plus only the task and optional context explicitly supplied by the
+parent. Trusted host identity and authorization context are retained, while
+the parent's conversation identifier and transcript are not inherited.
+
+Delegation currently executes the child runtime inline rather than submitting
+it to the bounded `RunManager` worker queue. This avoids worker starvation
+when parent runs wait for children. The parent tool invocation is subject to
+the runtime's normal tool timeout and cancellation signal. Child run IDs and
+results are returned to the parent as structured JSON tool output.
+
 ## Model routing and fallback
 
 Agents declare the capabilities they require rather than pinning a provider/model identifier. For each model turn, the runtime asks the configured registry for all compatible models. Candidate order is deterministic, and model identifiers remain provider-qualified.

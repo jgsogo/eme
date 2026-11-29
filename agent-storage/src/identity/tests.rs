@@ -211,3 +211,38 @@ fn timezone_rejects_non_iana_identifiers() {
         Err(IdentityStoreError::InvalidTimezone)
     ));
 }
+
+#[test]
+fn reassigns_saved_one_shot_agent_preferences() {
+    let path = temporary_file();
+    let user = {
+        let store = FileUserIdentityStore::open(&path).unwrap();
+        let user = store
+            .resolve_or_create("telegram", "one-shot-user", None)
+            .unwrap()
+            .0;
+        store
+            .update_one_shot_config(user.id, Some("assistant"), None, Some("hello"))
+            .unwrap();
+        user
+    };
+
+    let store = FileUserIdentityStore::open(&path).unwrap();
+    assert_eq!(
+        store
+            .reassign_one_shot_agent("assistant", "secretario")
+            .unwrap(),
+        1
+    );
+    let reopened = FileUserIdentityStore::open(&path).unwrap();
+    let updated = reopened.get_user(user.id).unwrap().unwrap();
+    assert_eq!(updated.one_shot_agent.as_deref(), Some("secretario"));
+    assert_eq!(updated.one_shot_prompt.as_deref(), Some("hello"));
+    assert_eq!(
+        reopened
+            .reassign_one_shot_agent("assistant", "secretario")
+            .unwrap(),
+        0
+    );
+    fs::remove_file(path).unwrap();
+}

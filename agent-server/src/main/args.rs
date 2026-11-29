@@ -33,7 +33,7 @@ pub(super) struct Args {
     pub(super) max_concurrent_runs: usize,
 
     /// Agent used for prompts received through Telegram.
-    #[arg(long, default_value = "assistant")]
+    #[arg(long, default_value = "secretario")]
     pub(super) telegram_agent: String,
 
     /// Maximum number of runs waiting in the execution queue.

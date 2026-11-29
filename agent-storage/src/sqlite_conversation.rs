@@ -61,6 +61,26 @@ impl SqliteConversationStore {
         })
     }
 
+    /// Reassigns conversations from a retired agent to its replacement.
+    /// Message history, timestamps, ownership and active-conversation mappings are preserved.
+    pub fn reassign_agent(
+        &self,
+        old_agent: &str,
+        new_agent: &str,
+    ) -> Result<usize, ConversationStoreError> {
+        if old_agent == new_agent {
+            return Ok(0);
+        }
+        let connection = self.lock();
+        let changed = connection
+            .execute(
+                "UPDATE conversations SET agent = ?1 WHERE agent = ?2",
+                params![new_agent, old_agent],
+            )
+            .map_err(sqlite_error)?;
+        Ok(changed)
+    }
+
     pub fn create(
         &self,
         owner: impl Into<String>,

@@ -92,6 +92,15 @@ async fn main() -> Result<()> {
 
     let task_registry =
         TaskRegistry::load(args.data_dir.join("tasks")).context("loading scheduled tasks")?;
+    let reassigned_tasks = task_registry
+        .reassign_agent("assistant", "secretario")
+        .context("reassigning scheduled tasks from retired assistant agent")?;
+    if reassigned_tasks > 0 {
+        info!(
+            count = reassigned_tasks,
+            "scheduled tasks reassigned to Secretario"
+        );
+    }
 
     let meal_planner_config = match args.meal_planner_database {
         Some(path) => MealPlannerConfig::new(path)?,
@@ -177,6 +186,15 @@ async fn main() -> Result<()> {
         FileUserIdentityStore::open(args.data_dir.join("users.json"))
             .context("opening persistent user identity storage")?,
     );
+    let reassigned_profiles = identity_store
+        .reassign_one_shot_agent("assistant", "secretario")
+        .context("reassigning saved one-shot agent preferences")?;
+    if reassigned_profiles > 0 {
+        info!(
+            count = reassigned_profiles,
+            "one-shot agent preferences reassigned to Secretario"
+        );
+    }
     let conversation_store = Arc::new(
         SqliteConversationStore::open(&conversation_database)
             .context("opening SQLite conversation storage")?,
@@ -198,6 +216,15 @@ async fn main() -> Result<()> {
             "legacy conversation import found {} invalid documents and {} invalid active mappings; fix the legacy data and restart (legacy files were preserved)",
             import_report.invalid_documents.len(),
             import_report.invalid_active_entries.len()
+        );
+    }
+    let reassigned_conversations = conversation_store
+        .reassign_agent("assistant", "secretario")
+        .context("reassigning conversations from retired assistant agent")?;
+    if reassigned_conversations > 0 {
+        info!(
+            count = reassigned_conversations,
+            "conversations reassigned to Secretario"
         );
     }
     let execution_store = Arc::new(

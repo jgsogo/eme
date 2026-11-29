@@ -3,7 +3,7 @@
 use super::{
     IdentityState, IdentityStoreError, User, UserId, UserIdentity, UserIdentityStore, identity_key,
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -29,6 +29,38 @@ impl FileUserIdentityStore {
         Ok(Self {
             path,
             state: Mutex::new(state),
+        })
+    }
+
+    /// Reassigns saved one-shot agent preferences when an agent is retired.
+    pub fn reassign_one_shot_agent(
+        &self,
+        old_agent: &str,
+        new_agent: &str,
+    ) -> Result<usize, IdentityStoreError> {
+        if old_agent == new_agent {
+            return Ok(0);
+        }
+        let needs_update = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .users
+            .values()
+            .any(|user| user.one_shot_agent.as_deref() == Some(old_agent));
+        if !needs_update {
+            return Ok(0);
+        }
+        self.update(|state| {
+            let mut count = 0;
+            for user in state.users.values_mut() {
+                if user.one_shot_agent.as_deref() == Some(old_agent) {
+                    user.one_shot_agent = Some(new_agent.to_owned());
+                    user.updated_at = Utc::now();
+                    count += 1;
+                }
+            }
+            Ok(count)
         })
     }
 

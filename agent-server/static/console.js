@@ -17,7 +17,7 @@ function setProfileView(view){
 async function api(path,options={}){const response=await fetch(path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const raw=await response.text();let body=null;try{body=raw?JSON.parse(raw):null}catch{body=raw}if(!response.ok)throw new Error(typeof body==="string"?body:body?.error||response.statusText);return body}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function setStatus(message,kind=""){const node=$("run-status")||$("connection");if(node){node.textContent=message;node.className=(node.id==="run-status"?"run-status ":"hint ")+kind}}
-function renderAgents(){const previous=$("agent")?.value||$("new-conversation-agent")?.value||"";const options=state.agents.map(a=>'<option value="'+escapeHtml(a.name)+'">'+escapeHtml(a.name)+'</option>').join("");if($("agent")){$("agent").innerHTML=options;if(state.agents.some(a=>a.name===previous))$("agent").value=previous;updateAgentDescription()}const dialogAgent=$("new-conversation-agent");if(dialogAgent){dialogAgent.innerHTML=options;if(state.agents.some(a=>a.name===previous))dialogAgent.value=previous}}
+function renderAgents(){const previous=$("agent")?.value||$("new-conversation-agent")?.value||"secretario";const options=state.agents.map(a=>'<option value="'+escapeHtml(a.name)+'">'+escapeHtml(a.name)+'</option>').join("");if($("agent")){$("agent").innerHTML=options;$("agent").value=state.agents.some(a=>a.name===previous)?previous:"secretario";updateAgentDescription()}const dialogAgent=$("new-conversation-agent");if(dialogAgent){dialogAgent.innerHTML=options;dialogAgent.value=state.agents.some(a=>a.name===previous)?previous:"secretario"}}
 function updateAgentDescription(){const dialogSelector=$("new-conversation-agent"),selector=dialogSelector||$("agent"),description=dialogSelector?$("new-conversation-agent-desc"):$("agent-desc");if(!selector||!description)return;const a=state.agents.find(x=>x.name===selector.value);description.textContent=a?[a.description,(a.capabilities||[]).join(", "),(a.tools||[]).length+" tools"].filter(Boolean).join(" · "):""}
 function renderConversations(){
  const query=state.conversationSearch.trim().toLocaleLowerCase();
@@ -702,9 +702,9 @@ function showTaskEditor(title){
 }
 
 function renderTaskAgents(){
- const select=$("task-agent"),selected=select.value;
+ const select=$("task-agent"),selected=select.value||"secretario";
  select.innerHTML=state.agents.map(agent=>'<option value="'+escapeHtml(agent.name)+'">'+escapeHtml(agent.name)+'</option>').join("");
- if(state.agents.some(agent=>agent.name===selected))select.value=selected;
+ select.value=state.agents.some(agent=>agent.name===selected)?selected:"secretario";
 }
 function renderTaskFamilies(){
  const select=$("task-family");if(!select)return;
@@ -805,7 +805,7 @@ async function loadProfile(){
   if($("profile-one-shot-prompt"))$("profile-one-shot-prompt").value=profile.one_shot_prompt||"";
   status.textContent=profile.display_name?"Your profile is up to date.":"Choose the name agents should use for you.";
   const agentSelect=$("profile-one-shot-agent"),familySelect=$("profile-one-shot-family");
-  if(agentSelect){try{const agents=await api("/agents");agentSelect.innerHTML='<option value="">Select an agent</option>'+agents.map(item=>'<option value="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</option>').join("");agentSelect.value=profile.one_shot_agent||""}catch(e){status.textContent="Profile loaded, but agents could not be loaded: "+e.message}}
+  if(agentSelect){try{const agents=await api("/agents");agentSelect.innerHTML='<option value="">Select an agent</option>'+agents.map(item=>'<option value="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</option>').join("");agentSelect.value=profile.one_shot_agent||"secretario"}catch(e){status.textContent="Profile loaded, but agents could not be loaded: "+e.message}}
   if(familySelect){try{const families=await api("/families");familySelect.innerHTML='<option value="">No family</option>'+families.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+'</option>').join("");familySelect.value=profile.one_shot_family_id||""}catch(e){status.textContent="Profile loaded, but families could not be loaded: "+e.message}}
  }catch(e){status.textContent=e.message}
 }
