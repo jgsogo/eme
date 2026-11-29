@@ -27,7 +27,9 @@ impl SqliteArtifactStore {
         scope: &ArtifactScope,
     ) -> Result<usize, ArtifactError> {
         if owner_id.trim().is_empty() {
-            return Err(ArtifactError::InvalidMetadata("owner_id must not be empty".into()));
+            return Err(ArtifactError::InvalidMetadata(
+                "owner_id must not be empty".into(),
+            ));
         }
         let (kind, id) = scope_parts(scope);
         let connection = self.connection.lock().await;
@@ -162,7 +164,6 @@ fn validate_reference(
     Ok(())
 }
 
-
 fn parse_expiry(value: &str) -> Result<DateTime<Utc>, ArtifactError> {
     DateTime::parse_from_rfc3339(value)
         .map(|value| value.with_timezone(&Utc))
@@ -265,8 +266,16 @@ impl ArtifactStore for SqliteArtifactStore {
             )
             .optional()
             .map_err(|_| ArtifactError::StoreUnavailable)?;
-        let (owner, scope_kind, scope_id, type_id, schema_version, revision, descriptor_json, expires_at) =
-            row.ok_or(ArtifactError::NotFound)?;
+        let (
+            owner,
+            scope_kind,
+            scope_id,
+            type_id,
+            schema_version,
+            revision,
+            descriptor_json,
+            expires_at,
+        ) = row.ok_or(ArtifactError::NotFound)?;
         if owner != access.principal_id {
             return Err(ArtifactError::AccessDenied);
         }
@@ -435,10 +444,19 @@ mod tests {
         artifact.expires_at = Some(Utc::now() - chrono::Duration::seconds(1));
         let descriptor = store.create(&owner, artifact).await.unwrap();
 
-        assert_eq!(store.get(&owner, &descriptor.reference).await, Err(ArtifactError::Expired));
-        assert_eq!(store.describe(&owner, &descriptor.reference).await, Err(ArtifactError::Expired));
+        assert_eq!(
+            store.get(&owner, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
+        );
+        assert_eq!(
+            store.describe(&owner, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
+        );
         assert_eq!(store.prune_expired(Utc::now()).await.unwrap(), 1);
-        assert_eq!(store.get(&owner, &descriptor.reference).await, Err(ArtifactError::NotFound));
+        assert_eq!(
+            store.get(&owner, &descriptor.reference).await,
+            Err(ArtifactError::NotFound)
+        );
     }
 
     #[tokio::test]
@@ -455,19 +473,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            store.delete_scope("user-2", &ArtifactScope::Conversation {
-                conversation_id: "conversation-1".into(),
-            }).await.unwrap(),
+            store
+                .delete_scope(
+                    "user-2",
+                    &ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                )
+                .await
+                .unwrap(),
             0
         );
         assert!(store.get(&owner, &descriptor.reference).await.is_ok());
         assert_eq!(
-            store.delete_scope("user-1", &ArtifactScope::Conversation {
-                conversation_id: "conversation-1".into(),
-            }).await.unwrap(),
+            store
+                .delete_scope(
+                    "user-1",
+                    &ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                )
+                .await
+                .unwrap(),
             1
         );
         assert_eq!(store.get(&owner, &descriptor.reference).await, Err(ArtifactError::NotFound));
     }
-
 }
