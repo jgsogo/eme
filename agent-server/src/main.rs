@@ -96,7 +96,10 @@ async fn main() -> Result<()> {
         .reassign_agent("assistant", "secretario")
         .context("reassigning scheduled tasks from retired assistant agent")?;
     if reassigned_tasks > 0 {
-        info!(count = reassigned_tasks, "scheduled tasks reassigned to Secretario");
+        info!(
+            count = reassigned_tasks,
+            "scheduled tasks reassigned to Secretario"
+        );
     }
 
     let meal_planner_config = match args.meal_planner_database {
@@ -216,7 +219,10 @@ async fn main() -> Result<()> {
         .reassign_agent("assistant", "secretario")
         .context("reassigning conversations from retired assistant agent")?;
     if reassigned_conversations > 0 {
-        info!(count = reassigned_conversations, "conversations reassigned to Secretario");
+        info!(
+            count = reassigned_conversations,
+            "conversations reassigned to Secretario"
+        );
     }
     let execution_store = Arc::new(
         SqliteExecutionStore::open(&conversation_database)
