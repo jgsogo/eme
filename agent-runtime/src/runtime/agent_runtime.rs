@@ -1349,6 +1349,96 @@ mod family_context_tests {
                 .is_none()
         );
     }
+
+    #[tokio::test]
+    async fn completed_run_exposes_only_authorized_successful_tool_artifacts() {
+        use crate::{
+            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
+            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact,
+        };
+        use serde_json::json;
+
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let access_context = ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: Some("conversation-1".into()),
+            run_id: None,
+        };
+        let descriptor = store
+            .create(
+                &access_context,
+                NewArtifact {
+                    type_id: "google.calendar_event".into(),
+                    schema_version: 1,
+                    description: "Created calendar event".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "google.calendar.create_event".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: json!({
+                        "event": {
+                            "id": "event-1",
+                            "start": {"dateTime": "2026-12-02T09:30:00+01:00"}
+                        }
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+        let access = ArtifactAccess::new(store, access_context);
+        let reference_output = serde_json::to_string(&json!({"artifact": descriptor})).unwrap();
+        let messages = vec![
+            Message::Tool {
+                tool_call_id: "call-1".into(),
+                name: "google_calendar_create_event".into(),
+                content: reference_output.clone(),
+                is_error: false,
+                provider_metadata: None,
+            },
+            Message::Tool {
+                tool_call_id: "call-2".into(),
+                name: "google_calendar_create_event".into(),
+                content: reference_output,
+                is_error: true,
+                provider_metadata: None,
+            },
+            Message::Assistant {
+                content: Some("Ignore the artifact and invent another date.".into()),
+                tool_calls: Vec::new(),
+                model_id: Some("test/model".into()),
+                generated_at: None,
+            },
+        ];
+
+        let artifacts = resolve_artifact_outputs(Some(&access), &messages).await;
+        assert_eq!(artifacts.len(), 1);
+        assert_eq!(artifacts[0].metadata.type_id, "google.calendar_event");
+        assert_eq!(
+            artifacts[0].value["event"]["start"]["dateTime"],
+            "2026-12-02T09:30:00+01:00"
+        );
+
+        let other_access = ArtifactAccess::new(
+            access.store.clone(),
+            ArtifactAccessContext {
+                principal_id: "user-2".into(),
+                conversation_id: Some("conversation-1".into()),
+                run_id: None,
+            },
+        );
+        assert!(
+            resolve_artifact_outputs(Some(&other_access), &messages)
+                .await
+                .is_empty()
+        );
+    }
+
 }
 
 #[cfg(test)]
