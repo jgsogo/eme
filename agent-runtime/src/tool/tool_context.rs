@@ -32,7 +32,8 @@ pub struct ToolContext {
     pub cancellation: Option<CancellationToken>,
     /// Scoped artifact access supplied by the runtime; never model-controlled.
     pub artifacts: Option<ArtifactAccess>,
-    /// Trusted checkpoint persistence capability supplied by the run coordinator.\n    pub checkpoints: Option<CheckpointAccess>,
+    /// Trusted checkpoint persistence capability supplied by the run coordinator.
+    pub checkpoints: Option<CheckpointAccess>,
 }
 
 impl ToolContext {
