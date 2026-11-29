@@ -19,13 +19,14 @@ The crate will implement:
 - **Execution lifecycle controls:** run identity, iteration limits, timeout and cancellation handling, and explicit terminal outcomes.
 - **Execution events and failures:** structured events for candidate discovery, candidate attempts, fallback decisions, selected models, tool execution, cancellation, and timeouts. Routing events expose provider-qualified model IDs and failure categories without retaining provider response payloads.
 - **Trusted runtime context:** inject the current UTC date and timestamp into every model request, independently of agent instructions and tool availability.
+- **Typed artifacts:** expose an optional, scoped artifact capability to tools. Artifact references identify immutable structured values; the runtime derives access from authenticated user, conversation, and run context.
 
 ## Boundaries
 
 - `agent-runtime` will execute one agent run at a time from the caller's perspective; managing many concurrent runs, queueing, and worker coordination will belong to `agent-service`.
 - `agent-models` will own provider-specific model integrations; the runtime will consume its provider-independent interface.
-- Tool implementations will live in dedicated tool crates and will be supplied to the runtime through its tool interfaces.
-- `agent-storage` will own durable persistence; the runtime will not depend on a particular database.
+- Tool implementations will live in dedicated tool crates and will be supplied to the runtime through its tool interfaces. Artifact-aware tools use the scoped capability in `ToolContext`; they never receive unrestricted store access.
+- `agent-storage` will own durable persistence; the runtime will not depend on a particular database. The initial artifact store is process-local and in-memory; durable artifact storage is a later step.
 - `agent-server` will own external transport and application startup.
 
 ## Non-goals
