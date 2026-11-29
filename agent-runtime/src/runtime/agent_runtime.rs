@@ -951,6 +951,7 @@ mod external_run_id_tests {
 
 #[cfg(test)]
 mod family_context_tests {
+    use super::artifact_context;
     use std::sync::{Arc, Mutex};
 
     use agent_models::ModelError;
@@ -1104,8 +1105,8 @@ mod family_context_tests {
     #[tokio::test]
     async fn model_context_includes_only_authorized_artifact_descriptors() {
         use crate::{
-            ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
-            ArtifactValidation, InMemoryArtifactStore, NewArtifact,
+            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
+            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, Message, NewArtifact,
         };
         use serde_json::json;
 
