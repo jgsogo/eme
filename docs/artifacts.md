@@ -126,7 +126,7 @@ The first implementation establishes the domain model and storage contract in `a
 - The store checks principal ownership, scope, and reference consistency on every read.
 - The store API is asynchronous and backend-independent.
 - `InMemoryArtifactStore` provides a process-local implementation for deterministic tests and early integration.
-- `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server opens `artifacts.sqlite` in its data directory and shares one store across configured agents and delegated runs. The adapter supports explicit expiry, expiry pruning, and owner/scope deletion; no automatic TTL is configured by default.
+- `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server opens `artifacts.sqlite` in its data directory and shares one store across configured agents and delegated runs. The adapter supports explicit expiry, expiry pruning, and owner/scope deletion; no automatic TTL is configured by default. The adapter supports explicit expiry, expiry pruning, and owner/scope deletion; no automatic TTL is configured by default.
 
 There are important limits to the current implementation:
 
