@@ -233,19 +233,19 @@ async fn resolve_datetime_artifact(
     name: &str,
     tool: &str,
 ) -> Result<String, ToolError> {
-    let reference: ArtifactRef =
-        serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
-            ToolError::InvalidArguments {
+    let reference: ArtifactRef = serde_json::from_value(
+        arguments
+            .get(name)
+            .cloned()
+            .ok_or_else(|| ToolError::InvalidArguments {
                 tool_name: tool.into(),
                 errors: vec![format!("'{name}' is required.")],
-            }
-        })?)
-        .map_err(|error| ToolError::InvalidArguments {
-            tool_name: tool.into(),
-            errors: vec![format!(
-                "'{name}' is not a valid artifact reference: {error}"
-            )],
-        })?;
+            })?,
+    )
+    .map_err(|error| ToolError::InvalidArguments {
+        tool_name: tool.into(),
+        errors: vec![format!("'{name}' is not a valid artifact reference: {error}")],
+    })?;
     if reference.type_id != "temporal.resolved_datetime" {
         return invalid(
             tool,
@@ -263,7 +263,9 @@ async fn resolve_datetime_artifact(
         .value
         .get("datetime")
         .and_then(Value::as_str)
-        .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime value")))?
+        .ok_or_else(|| {
+            ToolError::Execution(format!("'{name}' artifact has no datetime value"))
+        })?
         .to_owned();
     parse_datetime(&datetime, name, tool)?;
     Ok(datetime)
@@ -362,8 +364,8 @@ mod tests {
 mod artifact_tests {
     use super::*;
     use agent_runtime::{
-        ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
-        InMemoryArtifactStore, NewArtifact, ToolDefinition, ToolDispatcher, ToolRegistry,
+        ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore,
+        NewArtifact, ToolDefinition, ToolDispatcher, ToolRegistry,
     };
     use async_trait::async_trait;
     use std::sync::Arc;
