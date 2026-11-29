@@ -193,9 +193,8 @@ fn bounded_value(value: &Value, depth: usize, budget: &mut usize) -> Value {
             Value::Array(result)
         }
         Value::String(value) => {
-            let take = value.len().min(*budget).min(1024);
-            while !value.is_char_boundary(take) { *budget = (*budget).saturating_sub(1); }
-            let take = value.len().min(*budget).min(1024);
+            let mut take = value.len().min(*budget).min(1024);
+            while !value.is_char_boundary(take) { take -= 1; }
             *budget = budget.saturating_sub(take);
             if take < value.len() {
                 Value::String(format!("{}[truncated]", &value[..take]))
