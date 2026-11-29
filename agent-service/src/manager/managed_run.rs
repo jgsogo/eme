@@ -2,8 +2,8 @@
 
 use crate::{Run, RunEvent, RunEventKind, RunId};
 use agent_runtime::{
-    CancellationToken, Message, RuntimeCheckpoint, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
-    ToolContext,
+    CancellationToken, Message, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
+    RuntimeCheckpoint, ToolContext,
 };
 use tokio::sync::broadcast;
 
