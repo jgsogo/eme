@@ -15,7 +15,7 @@ use super::{
 use crate::evaluation::find_hallucinated_tool_invocations;
 use crate::{
     Agent, AgentModel, Artifact, ArtifactAccess, ArtifactDescriptor, ArtifactRef, Authorization,
-    ErrorCategory, FixedModelRouter, Message, ModelError, ModelRequest, ModelRouter,
+    ArtifactValidation, ErrorCategory, FixedModelRouter, Message, ModelError, ModelRequest, ModelRouter,
     ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine, RoutedModelTurn, RuntimeCheckpoint,
     RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
@@ -108,11 +108,14 @@ async fn resolve_artifact_outputs(
         let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value.clone()) else {
             continue;
         };
-        if !seen.insert(reference.id) {
+        if seen.contains(&reference.id) {
             continue;
         }
 
-        if let Ok(artifact) = access.get(&reference).await {
+        if let Ok(artifact) = access.get(&reference).await
+            && artifact.metadata.validation == ArtifactValidation::Validated
+        {
+            seen.insert(reference.id);
             artifacts.push(artifact);
             if artifacts.len() == MAX_RUN_ARTIFACT_OUTPUTS {
                 break;
