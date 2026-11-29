@@ -183,6 +183,12 @@ async fn main() -> Result<()> {
         FileUserIdentityStore::open(args.data_dir.join("users.json"))
             .context("opening persistent user identity storage")?,
     );
+    let reassigned_profiles = identity_store
+        .reassign_one_shot_agent("assistant", "secretario")
+        .context("reassigning saved one-shot agent preferences")?;
+    if reassigned_profiles > 0 {
+        info!(count = reassigned_profiles, "one-shot agent preferences reassigned to Secretario");
+    }
     let conversation_store = Arc::new(
         SqliteConversationStore::open(&conversation_database)
             .context("opening SQLite conversation storage")?,
