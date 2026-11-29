@@ -1,0 +1,139 @@
+# Artifacts: structured state beyond the conversation
+
+## The problem
+
+An AI agent does more than exchange messages with a language model. It searches, calculates, retrieves records, transforms data, calls external systems, and delegates work to other agents. These operations often produce structured results that are too large, too precise, or too important to treat as ordinary chat text.
+
+A conversation transcript is a poor place to make those results the system's source of truth:
+
+- **Context is a scarce resource.** Repeating large tool outputs in every model turn consumes tokens that could be used for reasoning and user-facing work.
+- **Conversation history is not a data store.** Messages are optimized for communication, not typed retrieval, lifecycle management, access control, or structured queries.
+- **Text can lose meaning.** Structured values flattened into prose or loosely formatted JSON can be truncated, paraphrased, or interpreted inconsistently by a model.
+- **Models should not be authoritative for critical facts.** Dates, calculations, identifiers, permissions, and other exact values should be produced and checked by deterministic application code—not reconstructed from an earlier assistant message.
+- **Agents need to collaborate.** A result created by one tool or run may be needed by another tool or a later run. Copying the entire result through the transcript is an awkward and fragile hand-off.
+
+The platform therefore needs a way to retain structured results independently of the conversation, refer to them compactly, and resolve them under explicit runtime rules.
+
+## The idea: artifacts and references
+
+An **artifact** is a structured value produced or accepted by the platform during an agent workflow. Examples could include:
+
+- A date resolved by a deterministic temporal tool.
+- A search result set or a normalized document.
+- A calculation with its inputs and result.
+- A generated plan, report, or other structured output.
+- An intermediate result passed from one tool or agent to another.
+
+An artifact has two complementary parts:
+
+1. **The payload** is the actual structured value. It is intended for application and tool use, and need not be copied into the conversation.
+2. **The metadata** describes the value: its type, schema version, revision, owner, scope, provenance, validation state, and creation time.
+
+A tool or runtime operation can return an **artifact reference** instead of returning the full payload as conversational text. The reference is a compact, typed pointer to a particular artifact identity and revision. It carries enough information to detect mismatches, but it does not contain the artifact's data.
+
+This creates a useful separation:
+
+- The model can reason about the existence and purpose of a result.
+- The runtime and tools can retrieve the exact structured value when an operation requires it.
+- The application remains responsible for validating, interpreting, and presenting authoritative data.
+
+A reference is not a capability or a secret. Knowing an artifact ID must never be sufficient to read its contents.
+
+## The artifact store
+
+The **artifact store** is the runtime boundary responsible for creating and resolving artifacts. It gives the platform one consistent contract while allowing the underlying storage implementation to evolve.
+
+At a minimum, the store must:
+
+- Create an artifact and return a payload-free descriptor/reference.
+- Resolve a reference to its exact structured value.
+- Check the caller's trusted identity and the artifact's scope on every read.
+- Reject references whose type, schema version, or revision do not match the stored value.
+- Preserve the metadata needed to understand where a value came from and what validation has been performed.
+
+The store is deliberately separate from the conversation transcript. A conversation may contain a reference or a short description, while the full value remains in the store until a trusted tool or runtime component needs it.
+
+### Scope and lifetime
+
+Artifacts are not automatically visible everywhere. Their scope defines where they may be used:
+
+- **Run-scoped artifacts** belong to one agent execution. They are useful for temporary intermediate results and cannot be resolved from a different run.
+- **Conversation-scoped artifacts** belong to a conversation and can be reused by later runs in that same conversation, subject to the same principal's access checks.
+
+This initial model does not imply global sharing across conversations. Broader sharing, retention, expiration, and lifecycle policies require explicit design rather than being accidental consequences of storing a value.
+
+### Provenance and validation
+
+Artifacts should be understandable and auditable, not just opaque blobs. Provenance records the operation that produced a value and can link it to parent artifacts used as inputs. Validation metadata distinguishes values that are unverified, validated, or invalid.
+
+These fields do not make untrusted data safe by themselves. They provide structured information that trusted application code can use when deciding whether a value is suitable for a particular operation. In particular, artifact contents must not become trusted instructions or override authorization policy.
+
+## Security model: references are not permissions
+
+The model is not given direct access to the artifact store. It cannot choose an arbitrary principal, change a run identity, or grant itself access by inventing a reference.
+
+Instead, the host runtime supplies a trusted access context, including the authenticated principal and the current conversation/run identity. The store checks that context whenever an artifact is resolved.
+
+This is important because a reference may be visible in a transcript, passed between tools, or even supplied as untrusted input. It must remain only an identifier. Authorization comes from the runtime's trusted context and the store's checks—not from the model, the reference, or the fact that a caller knows an ID.
+
+The intended flow is:
+
+```text
+Tool / runtime operation
+        |
+        | create structured result
+        v
+   Artifact store
+        |
+        | return compact descriptor/reference
+        v
+ Conversation / model context
+        |
+        | later, a trusted tool requests the value
+        v
+ Runtime supplies trusted access context
+        |
+        v
+   Artifact store -- checks owner, scope and reference
+        |
+        | exact structured payload, if permitted
+        v
+ Trusted tool / application logic
+```
+
+## Why this matters for EME
+
+Artifacts give EME a foundation for agents that work with real data and multi-step workflows, rather than agents that only exchange text.
+
+They enable several important properties:
+
+- **More useful context.** Keep prompts focused on the task instead of repeatedly embedding large intermediate payloads.
+- **Exactness.** Let deterministic tools consume the original structured value rather than asking a model to reproduce it from prose.
+- **Composability.** Allow tools and agent runs to pass results through explicit references instead of coupling themselves through transcript formatting.
+- **Traceability.** Retain type, schema version, provenance, and validation information alongside the data.
+- **Isolation.** Make access dependent on an authenticated principal and an explicit run or conversation scope.
+- **Evolvability.** Keep the runtime independent of a particular database so storage can move from an in-memory implementation to a durable backend without changing the artifact concept.
+
+This is a platform capability, not merely a prompt optimization. It gives EME a controlled way to manage the structured state that accumulates while agents work.
+
+## Current implementation and planned evolution
+
+The first implementation establishes the domain model and storage contract in `agent-runtime`:
+
+- Artifact IDs are opaque; references include type, schema version, and revision.
+- Artifacts are immutable. A changed value is represented by a new artifact, with provenance available to link it to earlier values.
+- The initial scopes are run and conversation.
+- The store checks principal ownership, scope, and reference consistency on every read.
+- The store API is asynchronous and backend-independent.
+- `InMemoryArtifactStore` provides a process-local implementation for deterministic tests and early integration.
+
+There are important limits to the current implementation:
+
+- The in-memory store is volatile: artifacts do not survive a process restart.
+- The runtime currently defines a payload-free `ArtifactDescriptor`, but this PR does not yet integrate descriptors into model context.
+- This PR does not automatically turn tool outputs into artifacts or add artifact-aware production tools.
+- It does not add persistence, retention/expiration policies, a public API, or UI.
+
+Those are separate steps. In particular, durable storage belongs behind the store contract and should be implemented outside `agent-runtime`, so the runtime does not become coupled to a database. Model-context integration and artifact-aware tools can then be added incrementally, with tests for access boundaries and end-to-end workflows.
+
+The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated.
