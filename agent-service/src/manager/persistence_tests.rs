@@ -2,7 +2,7 @@ use super::*;
 use crate::RunId;
 use agent_runtime::{
     CancellationToken, EventSink, Message, RunEvent as RuntimeEvent,
-    RunEventKind as RuntimeEventKind, ToolCall, ToolContext,
+    RunEventKind as RuntimeEventKind, ToolContext,
 };
 use agent_storage::{
     CheckpointStore, ConversationMessageStore, ExecutionCheckpoint, RunEventStore, RunStore,
