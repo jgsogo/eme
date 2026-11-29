@@ -16,8 +16,8 @@ use crate::evaluation::find_hallucinated_tool_invocations;
 use crate::{
     Agent, AgentModel, ArtifactAccess, ArtifactDescriptor, ArtifactRef, Authorization,
     ErrorCategory, FixedModelRouter, Message, ModelError, ModelRequest, ModelRouter,
-    ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine, RoutedModelTurn, RuntimeError,
-    RuntimeCheckpoint, ToolContext, ToolDispatcher, ToolError,
+    ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine, RoutedModelTurn, RuntimeCheckpoint,
+    RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
 use tokio::sync::mpsc;
 
