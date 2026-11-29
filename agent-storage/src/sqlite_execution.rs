@@ -663,3 +663,46 @@ impl crate::CheckpointStore for SqliteExecutionStore {
         }).transpose()
     }
 }
+
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+    use crate::{CheckpointStore, ExecutionCheckpoint, StoredRun, StoredRunStatus};
+    use chrono::Utc;
+    use serde_json::json;
+
+    fn run(id: Uuid) -> StoredRun {
+        StoredRun { id, conversation_id: None, agent: "test".into(), input: "test".into(), status: StoredRunStatus::Queued, created_at: Utc::now(), started_at: None, finished_at: None, response: None, error: None }
+    }
+
+    fn checkpoint(run_id: Uuid, revision: u64) -> ExecutionCheckpoint {
+        ExecutionCheckpoint { run_id, revision, schema_version: 1, boundary: "after_tool_result".into(), payload: json!({"messages": [], "iteration": 2}), created_at: Utc::now() }
+    }
+
+    #[tokio::test]
+    async fn checkpoints_round_trip_and_reject_revision_regression_or_conflicts() {
+        let store = SqliteExecutionStore::open_in_memory().unwrap();
+        let run_id = Uuid::new_v4();
+        store.insert_run(run(run_id)).await.unwrap();
+        let first = checkpoint(run_id, 1);
+        store.save_checkpoint(first.clone()).await.unwrap();
+        // Repeating the exact revision/payload is idempotent.
+        store.save_checkpoint(first.clone()).await.unwrap();
+        let restored = store.get_checkpoint(run_id).await.unwrap().unwrap();
+        assert_eq!(restored.payload, first.payload);
+        assert_eq!(restored.revision, first.revision);
+        assert!(store.save_checkpoint(checkpoint(run_id, 0)).await.is_err());
+        let mut conflict = first;
+        conflict.payload = json!({"different": true});
+        assert!(store.save_checkpoint(conflict).await.is_err());
+        store.save_checkpoint(checkpoint(run_id, 2)).await.unwrap();
+        assert_eq!(store.get_checkpoint(run_id).await.unwrap().unwrap().revision, 2);
+    }
+
+    #[tokio::test]
+    async fn checkpoint_requires_an_existing_run() {
+        let store = SqliteExecutionStore::open_in_memory().unwrap();
+        assert!(store.save_checkpoint(checkpoint(Uuid::new_v4(), 1)).await.is_err());
+    }
+}
