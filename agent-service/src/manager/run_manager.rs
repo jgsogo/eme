@@ -447,10 +447,10 @@ impl RunManager {
                 run,
                 cancellation: CancellationToken::new(),
                 events: vec![initial_event.clone()],
+                message_offset: history.len() + 1,
                 history,
                 context,
                 persisted_message_count,
-                message_offset: history.len() + 1,
                 resume_checkpoint: None,
                 event_sender: self.event_sender.clone(),
             },
@@ -628,13 +628,6 @@ impl RunManager {
     pub async fn list(&self) -> Vec<Run> {
         let mut by_id = HashMap::new();
         if let Some(storage) = current_storage(&self.persistence) {
-            let in_memory_ids = self
-                .runs
-                .lock()
-                .await
-                .keys()
-                .map(|id| id.as_uuid())
-                .collect::<std::collections::HashSet<_>>();
             match storage.list_runs(None).await {
                 Ok(stored) => {
                     for run in stored {
