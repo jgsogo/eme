@@ -2,11 +2,11 @@ use super::*;
 use crate::RunId;
 use agent_runtime::{
     CancellationToken, EventSink, Message, RunEvent as RuntimeEvent,
-    RunEventKind as RuntimeEventKind, ToolContext,
+    RunEventKind as RuntimeEventKind, ToolCall, ToolContext,
 };
 use agent_storage::{
-    ConversationMessageStore, RunEventStore, RunStore, SqliteConversationStore,
-    SqliteExecutionStore, StoredRun, StoredRunEvent, StoredRunStatus,
+    CheckpointStore, ConversationMessageStore, ExecutionCheckpoint, RunEventStore, RunStore,
+    SqliteConversationStore, SqliteExecutionStore, StoredRun, StoredRunEvent, StoredRunStatus,
 };
 use async_trait::async_trait;
 use std::{sync::Arc, time::Duration};
@@ -465,5 +465,149 @@ async fn deleting_conversation_waits_for_running_execution_cancellation() {
     drop(manager);
     drop(execution);
     drop(conversations);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+
+#[tokio::test]
+async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
+    let directory = std::env::temp_dir().join(format!("eme-recovery-ready-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("executions.sqlite");
+    let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+    let run_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    storage
+        .insert_run(StoredRun {
+            id: run_id,
+            conversation_id: None,
+            agent: "assistant".into(),
+            input: "continue".into(),
+            status: StoredRunStatus::Running,
+            created_at: now,
+            started_at: Some(now),
+            finished_at: None,
+            response: None,
+            error: None,
+        })
+        .await
+        .unwrap();
+    storage
+        .save_checkpoint(ExecutionCheckpoint {
+            run_id,
+            revision: 4,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: serde_json::json!({
+                "iteration": 2,
+                "messages": [
+                    {"User": {"content": "continue"}},
+                    {"Assistant": {
+                        "content": null,
+                        "tool_calls": [{
+                            "id": "call-1",
+                            "name": "calendar.create_event",
+                            "arguments": {},
+                            "provider_metadata": null
+                        }],
+                        "model_id": null,
+                        "generated_at": null
+                    }},
+                    {"Tool": {
+                        "tool_call_id": "call-1",
+                        "name": "calendar.create_event",
+                        "content": "created",
+                        "is_error": false,
+                        "provider_metadata": null
+                    }}
+                ]
+            }),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let manager = RunManager::new(Arc::new(TranscriptExecutor), 1, 2)
+        .unwrap()
+        .with_storage(storage.clone());
+    let decision = manager.inspect_recovery(RunId::from_uuid(run_id)).await.unwrap();
+    assert!(matches!(
+        decision,
+        Some(agent_runtime::CheckpointRecovery::Resume(recovered))
+            if recovered.run_id == run_id && recovered.checkpoint_revision == 4
+    ));
+
+    drop(manager);
+    drop(storage);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test]
+async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
+    let directory = std::env::temp_dir().join(format!("eme-recovery-intervention-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("executions.sqlite");
+    let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+    let run_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    storage
+        .insert_run(StoredRun {
+            id: run_id,
+            conversation_id: None,
+            agent: "assistant".into(),
+            input: "send an email".into(),
+            status: StoredRunStatus::Running,
+            created_at: now,
+            started_at: Some(now),
+            finished_at: None,
+            response: None,
+            error: None,
+        })
+        .await
+        .unwrap();
+    storage
+        .save_checkpoint(ExecutionCheckpoint {
+            run_id,
+            revision: 2,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: serde_json::json!({
+                "iteration": 1,
+                "messages": [{
+                    "Assistant": {
+                        "content": null,
+                        "tool_calls": [{
+                            "id": "call-ambiguous",
+                            "name": "email.send",
+                            "arguments": {},
+                            "provider_metadata": null
+                        }],
+                        "model_id": null,
+                        "generated_at": null
+                    }
+                }]
+            }),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let manager = RunManager::new(Arc::new(TranscriptExecutor), 1, 2)
+        .unwrap()
+        .with_storage(storage.clone());
+    let decision = manager.inspect_recovery(RunId::from_uuid(run_id)).await.unwrap();
+    assert!(matches!(
+        decision,
+        Some(agent_runtime::CheckpointRecovery::RequiresIntervention {
+            run_id: recovered_run_id,
+            checkpoint_revision: 2,
+            pending_tool_calls
+        }) if recovered_run_id == run_id
+            && pending_tool_calls.len() == 1
+            && pending_tool_calls[0].name == "email.send"
+    ));
+
+    drop(manager);
+    drop(storage);
     let _ = std::fs::remove_dir_all(directory);
 }
