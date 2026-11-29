@@ -31,7 +31,8 @@ impl RuntimeError {
             Self::Authorization(_) => ErrorCategory::Authorization,
             Self::Model(_) => ErrorCategory::Model,
             Self::Tool(error) => error.category(),
-            Self::Timeout(_) => ErrorCategory::Timeout,\n            Self::Checkpoint(_) => ErrorCategory::Tool,
+            Self::Timeout(_) => ErrorCategory::Timeout,
+            Self::Checkpoint(_) => ErrorCategory::Tool,
         }
     }
 }
