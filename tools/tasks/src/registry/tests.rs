@@ -320,9 +320,15 @@ timezone = "Europe/Madrid"
     assert_eq!(before.len(), 1);
     let task_id = before[0].id;
 
-    assert_eq!(registry.reassign_agent("assistant", "secretario").unwrap(), 1);
+    assert_eq!(
+        registry.reassign_agent("assistant", "secretario").unwrap(),
+        1
+    );
     assert_eq!(registry.snapshot()[0].agent, "secretario");
-    assert_eq!(registry.reassign_agent("assistant", "secretario").unwrap(), 0);
+    assert_eq!(
+        registry.reassign_agent("assistant", "secretario").unwrap(),
+        0
+    );
 
     let reopened = TaskRegistry::load(&directory).unwrap();
     let migrated = reopened.snapshot();
