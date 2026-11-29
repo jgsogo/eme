@@ -12,8 +12,8 @@
 
 mod agent;
 mod agent_registry;
-mod checkpoint;
 mod artifact;
+mod checkpoint;
 mod error;
 mod evaluation;
 mod model;
