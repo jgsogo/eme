@@ -1369,7 +1369,7 @@ mod checkpoint_resume_tests {
             id: "assistant".into(),
             capabilities: Vec::new(),
             system_prompt: None,
-            tool_names: vec!["calendar.create_event".into()],
+            tool_names: Vec::new(),
             max_iterations: 5,
         }
     }
