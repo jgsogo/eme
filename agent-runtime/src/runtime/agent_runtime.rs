@@ -1145,7 +1145,7 @@ mod family_context_tests {
 
     use crate::{
         Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, FamilyContext,
-        FamilyMemberContext, ModelRequest, ModelTurn, ToolContext, ToolRegistry,
+        FamilyMemberContext, Message, ModelRequest, ModelTurn, ToolContext, ToolRegistry,
     };
 
     struct CapturingModel(Mutex<Option<ModelRequest>>);
