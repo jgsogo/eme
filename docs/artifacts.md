@@ -132,7 +132,7 @@ There are important limits to the current implementation:
 
 - `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
 - The runtime includes authorized, bounded artifact descriptors in model context.
-- Completed `RunResult` values also expose up to 16 resolved artifact payloads as structured outputs for trusted host-side consumers. Only references found in successful tool messages are considered, and each payload is re-resolved through the run's trusted artifact capability. These payloads are not added to model context; stopped or max-iteration results do not expose them in this first iteration.
+- Completed `RunResult` values also expose up to 16 resolved artifact payloads as structured outputs for trusted host-side consumers. Only references found in successful tool messages are considered, each payload is re-resolved through the run's trusted artifact capability, and only artifacts marked `Validated` are included. These payloads are not added to model context; stopped or max-iteration results do not expose them in this first iteration.
 - Artifact-aware production tools are being introduced incrementally. Google Calendar event creation and updates now store the provider-confirmed event as a `google.calendar_event` artifact and return its descriptor alongside the existing response. Artifact persistence is best-effort after the external write so a storage failure does not turn a successful write into a retryable tool failure.
 - Automatic retention policy selection and account-level deletion remain separate work. The server deletes conversation-scoped artifacts when a conversation is deleted; cleanup is retryable if artifact deletion fails.
 
