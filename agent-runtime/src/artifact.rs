@@ -146,6 +146,76 @@ pub struct ArtifactDescriptor {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
+/// Bounded, authorization-checked view of an artifact for model inspection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactInspection {
+    pub reference: ArtifactRef,
+    pub description: String,
+    pub validation: ArtifactValidation,
+    /// A bounded projection of the payload, never the full stored value by default.
+    pub preview: Value,
+}
+
+const MAX_INSPECTION_BYTES: usize = 4096;
+const MAX_INSPECTION_DEPTH: usize = 5;
+const MAX_INSPECTION_ITEMS: usize = 16;
+
+fn bounded_value(value: &Value, depth: usize, budget: &mut usize) -> Value {
+    if *budget == 0 {
+        return Value::String("[truncated]".into());
+    }
+    if depth >= MAX_INSPECTION_DEPTH {
+        return Value::String("[maximum inspection depth reached]".into());
+    }
+    match value {
+        Value::Object(object) => {
+            let mut result = serde_json::Map::new();
+            for (key, value) in object.iter().take(MAX_INSPECTION_ITEMS) {
+                if *budget == 0 { break; }
+                let key_cost = key.len().min(*budget);
+                *budget -= key_cost;
+                result.insert(key.chars().take(key_cost).collect(), bounded_value(value, depth + 1, budget));
+            }
+            if object.len() > MAX_INSPECTION_ITEMS || *budget == 0 {
+                result.insert("_truncated".into(), Value::Bool(true));
+            }
+            Value::Object(result)
+        }
+        Value::Array(values) => {
+            let mut result = Vec::new();
+            for value in values.iter().take(MAX_INSPECTION_ITEMS) {
+                if *budget == 0 { break; }
+                result.push(bounded_value(value, depth + 1, budget));
+            }
+            if values.len() > result.len() || *budget == 0 {
+                result.push(Value::String("[truncated]".into()));
+            }
+            Value::Array(result)
+        }
+        Value::String(value) => {
+            let take = value.len().min(*budget).min(1024);
+            while !value.is_char_boundary(take) { *budget = (*budget).saturating_sub(1); }
+            let take = value.len().min(*budget).min(1024);
+            *budget = budget.saturating_sub(take);
+            if take < value.len() {
+                Value::String(format!("{}[truncated]", &value[..take]))
+            } else {
+                Value::String(value.clone())
+            }
+        }
+        other => {
+            let cost = other.to_string().len();
+            if cost <= *budget {
+                *budget -= cost;
+                other.clone()
+            } else {
+                *budget = 0;
+                Value::String("[truncated]".into())
+            }
+        }
+    }
+}
+
 /// Input for creating a new immutable artifact.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewArtifact {
@@ -229,6 +299,18 @@ impl ArtifactAccess {
 
     pub async fn create(&self, artifact: NewArtifact) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.create(&self.context, artifact).await
+    }
+
+    /// Return a bounded payload preview after re-checking the trusted access context.
+    pub async fn inspect(&self, reference: &ArtifactRef) -> Result<ArtifactInspection, ArtifactError> {
+        let artifact = self.get(reference).await?;
+        let mut budget = MAX_INSPECTION_BYTES;
+        Ok(ArtifactInspection {
+            reference: artifact.reference(),
+            description: artifact.metadata.description,
+            validation: artifact.metadata.validation,
+            preview: bounded_value(&artifact.value, 0, &mut budget),
+        })
     }
 
     /// Resolve an authorized descriptor without retrieving the artifact payload.
