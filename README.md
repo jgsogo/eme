@@ -153,31 +153,42 @@ continues its own conversation.
 A parent must explicitly grant delegation targets in its agent definition:
 
 ```toml
-# data/agents/assistant.toml
+# data/agents/secretario.toml
 
-name = "assistant"
-description = "General-purpose assistant"
-capabilities = ["chat", "tool_calling"]
-instructions = "Coordinate tasks and delegate specialized work when useful."
-tools = ["get_current_datetime"]
-allowed_delegates = ["researcher", "analyst"]
-max_delegation_depth = 3
-max_iterations = 10
+name = "secretario"
+description = "The family's personal assistant and main coordinator."
+capabilities = ["chat", "reasoning", "tool_calling"]
+instructions = "Coordinate requests and delegate specialized work when useful."
+allowed_delegates = ["alfred", "arguiñano", "pregonero", "spielberg"]
+max_delegation_depth = 1
+max_iterations = 14
 ```
 
 The child is an ordinary agent definition with its own instructions, model
 capabilities, and tool grants:
 
 ```toml
-# data/agents/researcher.toml
+# data/agents/spielberg.toml
 
-name = "researcher"
-description = "Research specialist"
-capabilities = ["chat", "tool_calling"]
-instructions = "Research the assigned question and return a concise report."
-tools = ["tavily_search"]
-max_iterations = 8
+name = "spielberg"
+description = "Movie and TV specialist."
+capabilities = ["chat", "reasoning", "tool_calling"]
+instructions = "Research the assigned title and return a concise, sourced recommendation."
+tools = ["media_search", "media_details", "media_availability"]
+max_iterations = 14
 ```
+
+The configured family agents use `secretario` as the main entry point:
+
+- `secretario`: personal assistance, request routing, tasks, notes, books and calendars.
+- `arguiñano`: recipes, meal planning, school menus, participation and shopping lists.
+- `alfred`: connected-home monitoring and control through Home Assistant.
+- `pregonero`: general internet research and family communications.
+- `spielberg`: films, series, recommendations, watchlists and viewing history.
+
+The former `assistant` agent has been retired. On startup, the server reassigns its
+stored conversations, scheduled tasks and one-shot profile preferences to
+`secretario`; conversation messages and execution history are preserved.
 
 The runtime exposes `delegate_agent` only to agents with configured
 `allowed_delegates`. The requested target is checked against that allow-list
