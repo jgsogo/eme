@@ -255,6 +255,7 @@ mod tests {
             history: Vec::new(),
             context: ToolContext::default(),
             persisted_message_count: None,
+            resume_checkpoint: None,
             event_sender,
         };
         managed.run.mark_running().unwrap();
