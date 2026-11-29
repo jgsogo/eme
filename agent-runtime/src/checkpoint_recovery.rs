@@ -22,7 +22,7 @@ pub struct PendingToolCall {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum CheckpointRecovery {
     Resume(RecoveredExecution),
     RequiresIntervention {
@@ -217,16 +217,23 @@ mod tests {
             ]),
             result("call-1", "calendar.create_event"),
         ]);
+        let recovery = inspect_checkpoint(&checkpoint).unwrap();
+        let CheckpointRecovery::RequiresIntervention {
+            run_id,
+            checkpoint_revision,
+            pending_tool_calls,
+        } = recovery
+        else {
+            panic!("expected intervention for unresolved tool call");
+        };
+        assert_eq!(run_id, checkpoint.run_id);
+        assert_eq!(checkpoint_revision, 3);
         assert_eq!(
-            inspect_checkpoint(&checkpoint).unwrap(),
-            CheckpointRecovery::RequiresIntervention {
-                run_id: checkpoint.run_id,
-                checkpoint_revision: 3,
-                pending_tool_calls: vec![PendingToolCall {
-                    id: "call-2".into(),
-                    name: "email.send".into(),
-                }],
-            }
+            pending_tool_calls,
+            vec![PendingToolCall {
+                id: "call-2".into(),
+                name: "email.send".into(),
+            }]
         );
     }
 
