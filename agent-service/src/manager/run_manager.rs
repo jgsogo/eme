@@ -66,7 +66,15 @@ impl RunManager {
                     };
                     let Some(run_id) = run_id else { break };
 
-                    let (run, cancellation, history, context, message_offset, resume_checkpoint, started_event) = {
+                    let (
+                        run,
+                        cancellation,
+                        history,
+                        context,
+                        message_offset,
+                        resume_checkpoint,
+                        started_event,
+                    ) = {
                         let mut runs = runs.lock().await;
                         let Some(entry) = runs.get_mut(&run_id) else {
                             continue;
@@ -82,17 +90,17 @@ impl RunManager {
                             entry.context.clone(),
                             entry.message_offset,
                             entry.resume_checkpoint.clone(),
-                            entry.events.last().cloned().expect("started event was recorded"),
+                            entry
+                                .events
+                                .last()
+                                .cloned()
+                                .expect("started event was recorded"),
                         )
                     };
 
                     if let Some(storage) = current_storage(&persistence)
-                        && let Err(storage_error) = persist_snapshot_and_event(
-                            storage.as_ref(),
-                            &run,
-                            &started_event,
-                        )
-                        .await
+                        && let Err(storage_error) =
+                            persist_snapshot_and_event(storage.as_ref(), &run, &started_event).await
                     {
                         error!(run_id = %run_id, %storage_error, "failed to persist run start");
                     }
@@ -697,11 +705,7 @@ impl RunManager {
     /// The caller must reconstruct trusted identity and authorization context.
     /// A running run without a checkpoint, or a checkpoint with unresolved tool
     /// calls, is not resumed because an external side effect may be ambiguous.
-    pub async fn resume(
-        &self,
-        run_id: RunId,
-        mut context: ToolContext,
-    ) -> Result<(), String> {
+    pub async fn resume(&self, run_id: RunId, mut context: ToolContext) -> Result<(), String> {
         let permit = self
             .sender
             .try_reserve()
@@ -742,8 +746,7 @@ impl RunManager {
             .get_checkpoint(run_id.as_uuid())
             .await
             .map_err(|error| error.to_string())?;
-        let (history, message_offset, persisted_message_count, resume_checkpoint) =
-            if let Some(checkpoint) = stored_checkpoint {
+        let (history, message_offset, persisted_message_count, resume_checkpoint) = if let Some(checkpoint) = stored_checkpoint {
                 if checkpoint.run_id != run_id.as_uuid() {
                     return Err("stored checkpoint run identifier does not match the requested run".into());
                 }
