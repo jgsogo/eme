@@ -66,7 +66,7 @@ impl RunManager {
                     };
                     let Some(run_id) = run_id else { break };
 
-                    let (run, cancellation, history, context, history_len) = {
+                    let (run, cancellation, history, context, message_offset, resume_checkpoint, started_event) = {
                         let mut runs = runs.lock().await;
                         let Some(entry) = runs.get_mut(&run_id) else {
                             continue;
@@ -80,7 +80,9 @@ impl RunManager {
                             entry.cancellation.clone(),
                             entry.history.clone(),
                             entry.context.clone(),
-                            entry.history.len(),
+                            entry.message_offset,
+                            entry.resume_checkpoint.clone(),
+                            entry.events.last().cloned().expect("started event was recorded"),
                         )
                     };
 
@@ -88,18 +90,7 @@ impl RunManager {
                         && let Err(storage_error) = persist_snapshot_and_event(
                             storage.as_ref(),
                             &run,
-                            &RunEvent {
-                                sequence: 1,
-                                kind: RunEventKind::Started,
-                                iteration: None,
-                                tool_name: None,
-                                model_id: None,
-                                next_model_id: None,
-                                model_candidates: None,
-                                attempted_candidates: None,
-                                error_category: None,
-                                occurred_at: SystemTime::now(),
-                            },
+                            &started_event,
                         )
                         .await
                     {
@@ -127,15 +118,25 @@ impl RunManager {
                         }
                     };
                     tokio::pin!(cancellation_requested);
-                    let execution = executor.execute_with_event_sink(
-                        run.id,
-                        run.agent.clone(),
-                        run.input.clone(),
-                        history,
-                        context,
-                        cancellation,
-                        event_sink,
-                    );
+                    let execution = if let Some(checkpoint) = resume_checkpoint {
+                        executor.resume(
+                            checkpoint,
+                            run.agent.clone(),
+                            context,
+                            cancellation,
+                            event_sink,
+                        )
+                    } else {
+                        executor.execute_with_event_sink(
+                            run.id,
+                            run.agent.clone(),
+                            run.input.clone(),
+                            history,
+                            context,
+                            cancellation,
+                            event_sink,
+                        )
+                    };
                     tokio::pin!(execution);
                     let mut events_open = true;
                     let result = loop {
@@ -245,7 +246,7 @@ impl RunManager {
                             if let (Some(mut next_sequence), Some(conversation_id)) =
                                 (message_count, snapshot.conversation_id)
                             {
-                                for message in messages.into_iter().skip(history_len + 1) {
+                                for message in messages.into_iter().skip(message_offset) {
                                     let stored = StoredMessage {
                                         conversation_id,
                                         run_id: Some(run_id.as_uuid()),
@@ -449,6 +450,8 @@ impl RunManager {
                 history,
                 context,
                 persisted_message_count,
+                message_offset: history.len() + 1,
+                resume_checkpoint: None,
                 event_sender: self.event_sender.clone(),
             },
         );
@@ -596,18 +599,12 @@ impl RunManager {
                 .map_err(|error| error.to_string())?;
             let mut page = Vec::with_capacity(stored.len());
             for run in stored {
-                let run = if let Some(current) = in_memory.get(&run.id) {
-                    current.clone()
-                } else {
-                    match recover_interrupted_run(storage.as_ref(), run.clone()).await {
-                        Ok(recovered) => from_stored_run(recovered),
-                        Err(error) => {
-                            error!(run_id = %run.id, %error, "failed to recover interrupted run");
-                            from_stored_run(run)
-                        }
-                    }
-                };
-                page.push(run);
+                page.push(
+                    in_memory
+                        .get(&run.id)
+                        .cloned()
+                        .unwrap_or_else(|| from_stored_run(run)),
+                );
             }
             (page, total)
         } else {
@@ -641,17 +638,6 @@ impl RunManager {
             match storage.list_runs(None).await {
                 Ok(stored) => {
                     for run in stored {
-                        let run = if !in_memory_ids.contains(&run.id) {
-                            match recover_interrupted_run(storage.as_ref(), run.clone()).await {
-                                Ok(recovered) => recovered,
-                                Err(error) => {
-                                    error!(run_id = %run.id, %error, "failed to recover interrupted run");
-                                    run
-                                }
-                            }
-                        } else {
-                            run
-                        };
                         by_id.insert(run.id, from_stored_run(run));
                     }
                 }
