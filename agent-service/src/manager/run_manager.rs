@@ -8,8 +8,8 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    CancellationToken, CheckpointAccess, CheckpointSink, EventSink, Message,
-    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
+    CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
+    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext, inspect_checkpoint,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
 use chrono::{DateTime, Utc};
@@ -711,6 +711,54 @@ impl RunManager {
                 None
             }
         }
+    }
+
+    /// Inspects the latest durable checkpoint for a run without executing tools.
+    ///
+    /// The returned decision is advisory: callers must rebuild all trusted
+    /// execution context from authenticated host state before attempting resume.
+    /// A checkpoint never carries identity, authorization, model routing, or
+    /// tool capabilities.
+    pub async fn inspect_recovery(
+        &self,
+        run_id: RunId,
+    ) -> Result<Option<CheckpointRecovery>, String> {
+        let storage = current_storage(&self.persistence)
+            .ok_or_else(|| "execution storage is not configured".to_owned())?;
+        let Some(run) = storage
+            .get_run(run_id.as_uuid())
+            .await
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        if !matches!(
+            run.status,
+            StoredRunStatus::Queued | StoredRunStatus::Running
+        ) {
+            return Ok(None);
+        }
+        let Some(checkpoint) = storage
+            .get_checkpoint(run_id.as_uuid())
+            .await
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        if checkpoint.run_id != run_id.as_uuid() {
+            return Err("stored checkpoint run identifier does not match the requested run".into());
+        }
+        let checkpoint = RuntimeCheckpoint {
+            run_id: checkpoint.run_id,
+            revision: checkpoint.revision,
+            schema_version: checkpoint.schema_version,
+            boundary: checkpoint.boundary,
+            payload: checkpoint.payload,
+            created_at: checkpoint.created_at,
+        };
+        inspect_checkpoint(&checkpoint)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     /// Lists the durable executions associated with one scheduled task.
