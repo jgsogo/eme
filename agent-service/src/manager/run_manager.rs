@@ -743,6 +743,9 @@ impl RunManager {
         else {
             return Ok(None);
         };
+        if checkpoint.run_id != run_id.as_uuid() {
+            return Err("stored checkpoint run identifier does not match the requested run".into());
+        }
         let checkpoint = RuntimeCheckpoint {
             run_id: checkpoint.run_id,
             revision: checkpoint.revision,
