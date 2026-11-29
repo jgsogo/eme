@@ -1133,7 +1133,7 @@ mod external_run_id_tests {
 
 #[cfg(test)]
 mod family_context_tests {
-    use super::artifact_context;
+    use super::{artifact_context, resolve_artifact_outputs};
     use std::sync::{Arc, Mutex};
 
     use agent_models::ModelError;
