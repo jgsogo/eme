@@ -20,6 +20,8 @@ pub enum RuntimeError {
     Tool(#[from] ToolError),
     #[error("Tool execution timed out after {0:?}")]
     Timeout(Duration),
+    #[error("Failed to persist execution checkpoint: {0}")]
+    Checkpoint(String),
 }
 
 impl RuntimeError {
