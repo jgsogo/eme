@@ -229,7 +229,9 @@ fn reassigns_saved_one_shot_agent_preferences() {
 
     let store = FileUserIdentityStore::open(&path).unwrap();
     assert_eq!(
-        store.reassign_one_shot_agent("assistant", "secretario").unwrap(),
+        store
+            .reassign_one_shot_agent("assistant", "secretario")
+            .unwrap(),
         1
     );
     let reopened = FileUserIdentityStore::open(&path).unwrap();
@@ -237,7 +239,9 @@ fn reassigns_saved_one_shot_agent_preferences() {
     assert_eq!(updated.one_shot_agent.as_deref(), Some("secretario"));
     assert_eq!(updated.one_shot_prompt.as_deref(), Some("hello"));
     assert_eq!(
-        reopened.reassign_one_shot_agent("assistant", "secretario").unwrap(),
+        reopened
+            .reassign_one_shot_agent("assistant", "secretario")
+            .unwrap(),
         0
     );
     fs::remove_file(path).unwrap();
