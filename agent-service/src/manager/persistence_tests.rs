@@ -771,6 +771,17 @@ async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
             && pending_tool_calls.len() == 1
             && pending_tool_calls[0].name == "email.send"
     ));
+    assert!(
+        manager
+            .resume(RunId::from_uuid(run_id), ToolContext::default())
+            .await
+            .unwrap_err()
+            .contains("requires intervention")
+    );
+    assert_eq!(
+        manager.get(RunId::from_uuid(run_id)).await.unwrap().status,
+        crate::RunStatus::Running
+    );
 
     drop(manager);
     drop(storage);
