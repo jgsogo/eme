@@ -139,3 +139,28 @@ fn removing_conversation_preserves_history_and_hides_it_from_normal_access() {
     drop(store);
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn reassigning_agent_preserves_conversation_history_and_active_selection() {
+    let root = temp_dir();
+    fs::create_dir_all(&root).unwrap();
+    let store = SqliteConversationStore::open(root.join("conversations.sqlite")).unwrap();
+    let conversation = store.create("telegram:42", "assistant").unwrap();
+    let messages = vec![Message::User {
+        content: "keep this history".into(),
+    }];
+    store.save_messages(conversation.id, messages.clone()).unwrap();
+
+    assert_eq!(store.reassign_agent("assistant", "secretario").unwrap(), 1);
+    let migrated = store.get(conversation.id).unwrap();
+    assert_eq!(migrated.agent, "secretario");
+    assert_eq!(migrated.messages.len(), messages.len());
+    assert_eq!(
+        store.active("telegram:42").unwrap().unwrap().id,
+        conversation.id
+    );
+    assert_eq!(store.reassign_agent("assistant", "secretario").unwrap(), 0);
+
+    drop(store);
+    let _ = fs::remove_dir_all(root);
+}
