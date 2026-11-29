@@ -240,6 +240,14 @@ impl ArtifactStore for SqliteArtifactStore {
         let artifact: Artifact =
             serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
         validate_reference(access, &artifact, reference)?;
+        if expires_at
+            .as_deref()
+            .map(parse_expiry)
+            .transpose()?
+            .is_some_and(|expires_at| expires_at <= Utc::now())
+        {
+            return Err(ArtifactError::Expired);
+        }
         Ok(artifact)
     }
 
@@ -259,14 +267,6 @@ impl ArtifactStore for SqliteArtifactStore {
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         let (owner, scope_kind, scope_id, type_id, schema_version, revision, descriptor_json, expires_at) =
             row.ok_or(ArtifactError::NotFound)?;
-        if expires_at
-            .as_deref()
-            .map(parse_expiry)
-            .transpose()?
-            .is_some_and(|expires_at| expires_at <= Utc::now())
-        {
-            return Err(ArtifactError::Expired);
-        }
         if owner != access.principal_id {
             return Err(ArtifactError::AccessDenied);
         }
