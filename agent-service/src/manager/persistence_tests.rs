@@ -468,7 +468,6 @@ async fn deleting_conversation_waits_for_running_execution_cancellation() {
     let _ = std::fs::remove_dir_all(directory);
 }
 
-
 #[tokio::test]
 async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
     let directory = std::env::temp_dir().join(format!("eme-recovery-ready-{}", Uuid::new_v4()));
@@ -544,7 +543,10 @@ async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
 
 #[tokio::test]
 async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
-    let directory = std::env::temp_dir().join(format!("eme-recovery-intervention-{}", Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!(
+        "eme-recovery-intervention-{}",
+        Uuid::new_v4()
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     let database = directory.join("executions.sqlite");
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
