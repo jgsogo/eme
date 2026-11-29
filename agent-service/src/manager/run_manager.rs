@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
+    Artifact, CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
     RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext, inspect_checkpoint,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
@@ -154,6 +154,7 @@ impl RunManager {
                                     outcome: ExecutionOutcome::Cancelled,
                                     runtime_events: Vec::new(),
                                     messages: None,
+                                    artifacts: Vec::new(),
                                 });
                             }
                             runtime_event = event_receiver.recv(), if events_open => {
@@ -184,10 +185,13 @@ impl RunManager {
                             if entry.run.status != RunStatus::Running {
                                 None
                             } else {
-                                if let Ok(report) = &result
-                                    && let Some(messages) = &report.messages
-                                {
-                                    entry.history = messages.clone();
+                                if let Ok(report) = &result {
+                                    if let Some(messages) = &report.messages {
+                                        entry.history = messages.clone();
+                                    }
+                                    if matches!(&report.outcome, ExecutionOutcome::Completed(_)) {
+                                        entry.artifacts = report.artifacts.clone();
+                                    }
                                 }
                                 let event = match result {
                                     Ok(ExecutionReport {
@@ -457,6 +461,7 @@ impl RunManager {
                 events: vec![initial_event.clone()],
                 message_offset: history.len() + 1,
                 history,
+                artifacts: Vec::new(),
                 context,
                 persisted_message_count,
                 resume_checkpoint: None,
@@ -705,6 +710,18 @@ impl RunManager {
     /// The caller must reconstruct trusted identity and authorization context.
     /// A running run without a checkpoint, or a checkpoint with unresolved tool
     /// calls, is not resumed because an external side effect may be ambiguous.
+    /// Returns transient structured outputs for a completed run.
+    ///
+    /// The caller must authorize access to the run before exposing these payloads.
+    /// Outputs are intentionally not persisted in the run record.
+    pub async fn artifacts(&self, run_id: RunId) -> Option<Vec<Artifact>> {
+        self.runs
+            .lock()
+            .await
+            .get(&run_id)
+            .map(|entry| entry.artifacts.clone())
+    }
+
     pub async fn resume(&self, run_id: RunId, mut context: ToolContext) -> Result<(), String> {
         let permit = self
             .sender
@@ -897,6 +914,7 @@ impl RunManager {
                 cancellation: CancellationToken::new(),
                 events,
                 history,
+                artifacts: Vec::new(),
                 context,
                 persisted_message_count,
                 message_offset,
