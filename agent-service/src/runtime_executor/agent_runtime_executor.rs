@@ -3,7 +3,8 @@
 use super::AgentRuntimeResolver;
 use crate::{ExecutionOutcome, ExecutionReport, RunExecutor, RunId};
 use agent_runtime::{
-    CancellationToken, EventSink, Message, RunStatus as RuntimeRunStatus, RuntimeCheckpoint, ToolContext,
+    CancellationToken, EventSink, Message, RunStatus as RuntimeRunStatus, RuntimeCheckpoint,
+    ToolContext,
 };
 use async_trait::async_trait;
 use std::sync::Arc;
