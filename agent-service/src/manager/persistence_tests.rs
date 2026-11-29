@@ -1,8 +1,8 @@
 use super::*;
 use crate::RunId;
 use agent_runtime::{
-    CancellationToken, EventSink, Message, RuntimeCheckpoint, RunEvent as RuntimeEvent,
-    RunEventKind as RuntimeEventKind, ToolContext,
+    CancellationToken, EventSink, Message, RunEvent as RuntimeEvent,
+    RunEventKind as RuntimeEventKind, RuntimeCheckpoint, ToolContext,
 };
 use agent_storage::{
     CheckpointStore, ConversationMessageStore, ExecutionCheckpoint, RunEventStore, RunStore,
@@ -572,7 +572,8 @@ async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
         ) -> Result<ExecutionReport, String> {
             assert_eq!(context.run_id, Some(checkpoint.run_id));
             let agent_runtime::CheckpointRecovery::Resume(recovered) =
-                agent_runtime::inspect_checkpoint(&checkpoint).map_err(|error| error.to_string())?
+                agent_runtime::inspect_checkpoint(&checkpoint)
+                    .map_err(|error| error.to_string())?
             else {
                 return Err("checkpoint unexpectedly requires intervention".into());
             };
@@ -591,8 +592,7 @@ async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
         }
     }
 
-    let directory =
-        std::env::temp_dir().join(format!("eme-checkpoint-resume-{} ", Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("eme-checkpoint-resume-{} ", Uuid::new_v4()));
     std::fs::create_dir_all(&directory).unwrap();
     let database = directory.join("executions.sqlite");
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
@@ -692,7 +692,10 @@ async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
     assert_eq!(run.response.as_deref(), Some("resumed answer"));
     let events = storage.list_events(run_id, None).await.unwrap();
     assert_eq!(
-        events.iter().map(|event| event.sequence).collect::<Vec<_>>(),
+        events
+            .iter()
+            .map(|event| event.sequence)
+            .collect::<Vec<_>>(),
         vec![0, 1, 2, 3]
     );
     assert_eq!(events[2].kind, "started");
