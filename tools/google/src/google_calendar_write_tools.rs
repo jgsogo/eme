@@ -359,3 +359,87 @@ mod tests {
         assert!(event.get("organizer").is_none());
     }
 }
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+    use agent_runtime::{
+        ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore,
+        NewArtifact, ToolDefinition, ToolDispatcher, ToolRegistry,
+    };
+    use async_trait::async_trait;
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    struct ResolveArtifact;
+
+    #[async_trait]
+    impl Tool for ResolveArtifact {
+        async fn execute(
+            &self,
+            context: &ToolContext,
+            arguments: Value,
+        ) -> Result<String, ToolError> {
+            resolve_datetime_artifact(context, &arguments, "start_artifact", "test").await
+        }
+    }
+
+    #[tokio::test]
+    async fn resolves_datetime_artifact_through_registry_scoped_access() {
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let access = agent_runtime::ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(Uuid::from_u128(1)),
+        };
+        let descriptor = store
+            .create(
+                &access,
+                NewArtifact {
+                    type_id: "temporal.resolved_datetime".into(),
+                    schema_version: 1,
+                    description: "Resolved event start".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: Some(Uuid::from_u128(1)),
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    value: json!({"datetime":"2026-12-02T09:30:00.000+01:00"}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        registry
+            .register(
+                ToolDefinition {
+                    name: "resolve".into(),
+                    description: "Resolve a datetime artifact".into(),
+                    parameters: json!({"type":"object"}),
+                },
+                ResolveArtifact,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(Uuid::from_u128(2)),
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(
+                &context,
+                "resolve",
+                json!({"start_artifact":descriptor.reference}),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result, "2026-12-02T09:30:00.000+01:00");
+    }
+}
