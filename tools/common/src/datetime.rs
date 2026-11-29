@@ -225,7 +225,6 @@ mod tests {
     async fn parsed_datetime_returns_a_scoped_artifact_reference() {
         use agent_runtime::{InMemoryArtifactStore, ToolDispatcher, ToolRegistry};
         use std::sync::Arc;
-        use uuid::Uuid;
 
         let mut registry =
             ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
@@ -242,7 +241,6 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(Uuid::from_u128(1)),
             ..ToolContext::default()
         };
 
