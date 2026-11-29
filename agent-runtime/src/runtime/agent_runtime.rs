@@ -713,10 +713,7 @@ impl AgentRuntime {
                     }
                 };
 
-                let tool_timeout = self
-                    .tools
-                    .timeout(&tool_name)
-                    .unwrap_or(self.tool_timeout);
+                let tool_timeout = self.tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
                 let tool_deadline = tokio::time::Instant::now() + tool_timeout;
                 let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
                     run_deadline.min(tool_deadline)
