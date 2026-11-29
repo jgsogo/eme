@@ -280,6 +280,10 @@ mod registration_tests {
             context: &ToolContext,
             arguments: Value,
         ) -> Result<String, ToolError> {
+            let access = context
+                .artifacts
+                .as_ref()
+                .ok_or_else(|| ToolError::Execution("artifact access is not configured".into()))?;
             let reference = serde_json::from_value(
                 arguments
                     .get("artifact")
@@ -287,10 +291,6 @@ mod registration_tests {
                     .ok_or_else(|| ToolError::Execution("missing artifact reference".into()))?,
             )
             .map_err(|error| ToolError::Execution(error.to_string()))?;
-            let access = context
-                .artifacts
-                .as_ref()
-                .ok_or_else(|| ToolError::Execution("artifact access is not configured".into()))?;
             let artifact = access
                 .get(&reference)
                 .await
@@ -375,7 +375,7 @@ mod registration_tests {
 
     #[tokio::test]
     async fn tools_without_authenticated_principal_do_not_receive_artifact_access() {
-        use crate::{ArtifactStore, InMemoryArtifactStore};
+        use crate::InMemoryArtifactStore;
 
         let mut registry =
             ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
