@@ -10,6 +10,7 @@ mod family_invitation_memory;
 mod family_memory;
 mod identity;
 mod memory;
+mod sqlite_artifact;
 mod sqlite_conversation;
 mod sqlite_execution;
 mod sqlite_family;
@@ -45,6 +46,7 @@ pub use identity::{
     UserIdentity, UserIdentityStore,
 };
 pub use memory::InMemoryStorage;
+pub use sqlite_artifact::SqliteArtifactStore;
 pub use sqlite_conversation::{LegacyImportReport, SqliteConversationStore};
 pub use sqlite_execution::SqliteExecutionStore;
 pub use sqlite_family::SqliteFamilyStore;

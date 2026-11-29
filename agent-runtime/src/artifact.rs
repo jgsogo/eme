@@ -23,7 +23,8 @@ use uuid::Uuid;
 pub struct ArtifactId(Uuid);
 
 impl ArtifactId {
-    fn new() -> Self {
+    /// Generate a new opaque artifact identifier.
+    pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
 }
@@ -187,6 +188,13 @@ pub trait ArtifactStore: Send + Sync {
         access: &ArtifactAccessContext,
         reference: &ArtifactRef,
     ) -> Result<Artifact, ArtifactError>;
+
+    /// Resolve only the payload-free descriptor, without loading the value.
+    async fn describe(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError>;
 }
 
 /// Scoped artifact access capability injected by the runtime into tool context.
@@ -210,6 +218,14 @@ impl ArtifactAccess {
 
     pub async fn create(&self, artifact: NewArtifact) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.create(&self.context, artifact).await
+    }
+
+    /// Resolve an authorized descriptor without retrieving the artifact payload.
+    pub async fn describe(
+        &self,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
+        self.store.describe(&self.context, reference).await
     }
 }
 
@@ -350,6 +366,36 @@ impl ArtifactStore for InMemoryArtifactStore {
         }
 
         Ok(artifact.clone())
+    }
+
+    async fn describe(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
+        let artifacts = self
+            .artifacts
+            .read()
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let artifact = artifacts
+            .get(&reference.id)
+            .ok_or(ArtifactError::NotFound)?;
+
+        if artifact.metadata.owner_id != access.principal_id {
+            return Err(ArtifactError::AccessDenied);
+        }
+        Self::validate_scope(access, &artifact.metadata.scope)?;
+        if reference.type_id != artifact.metadata.type_id {
+            return Err(ArtifactError::TypeMismatch);
+        }
+        if reference.schema_version != artifact.metadata.schema_version {
+            return Err(ArtifactError::SchemaVersionMismatch);
+        }
+        if reference.revision != artifact.metadata.revision {
+            return Err(ArtifactError::RevisionMismatch);
+        }
+
+        Ok(artifact.descriptor())
     }
 }
 
