@@ -28,6 +28,7 @@ pub use agent_models::{ModelError, ModelFailureCategory};
 pub use agent_registry::AgentRegistry;
 pub use artifact::{
     Artifact, ArtifactAccess, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
+    ArtifactInspection,
     ArtifactMetadata, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactStore,
     ArtifactValidation, InMemoryArtifactStore, NewArtifact,
 };
