@@ -132,9 +132,9 @@ There are important limits to the current implementation:
 
 - `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
 - The runtime includes authorized, bounded artifact descriptors in model context.
-- This PR does not automatically turn tool outputs into artifacts or add artifact-aware production tools.
+- Artifact-aware production tools are being introduced incrementally. Google Calendar event creation and updates now store the provider-confirmed event as a `google.calendar_event` artifact and return its descriptor alongside the existing response. Artifact persistence is best-effort after the external write so a storage failure does not turn a successful write into a retryable tool failure.
 - Automatic retention policy selection and account-level deletion remain separate work. The server deletes conversation-scoped artifacts when a conversation is deleted; cleanup is retryable if artifact deletion fails.
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are still being developed separately, with explicit tests for access boundaries and end-to-end workflows.
 
-The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated.
+The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. The Google Calendar integration is an initial end-to-end example: temporal artifacts provide exact event times, and calendar write results are retained as typed artifacts for later authorized use.
