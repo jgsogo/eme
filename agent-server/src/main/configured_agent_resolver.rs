@@ -1,6 +1,6 @@
 //! Loads configured providers, tools, and agents into runtime instances.
 
-use std::sync::{Arc, Weak};
+use std::{sync::{Arc, Weak}, time::Duration};
 
 use agent_models::{
     ModelCatalogOverrides, ModelCapability, ModelError, ModelFailureCategory,
@@ -178,6 +178,12 @@ struct DelegateAgentTool {
 
 #[async_trait]
 impl Tool for DelegateAgentTool {
+    fn timeout(&self) -> Option<Duration> {
+        // Delegation includes the child's model turns and tool calls, so it needs
+        // more time than an ordinary integration tool invocation.
+        Some(Duration::from_secs(120))
+    }
+
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let target = arguments
             .get("agent")
@@ -222,7 +228,8 @@ impl Tool for DelegateAgentTool {
             dispatcher,
             policy,
         )
-        .with_event_sink(Arc::new(ConsoleEventSink));
+        .with_event_sink(Arc::new(ConsoleEventSink))
+        .with_timeout(Duration::from_secs(110));
 
         // Preserve only trusted host identity and authorization context. The
         // child receives no parent transcript or conversation identifier.
@@ -260,6 +267,13 @@ impl Tool for DelegateAgentTool {
                     failure.error
                 ))
             })?;
+
+        if result.status != agent_runtime::RunStatus::Completed {
+            return Err(ToolError::Execution(format!(
+                "child agent '{target}' did not complete successfully (status: {:?}, iterations: {})",
+                result.status, result.iterations
+            )));
+        }
 
         Ok(json!({
             "run_id": child_run_id,
