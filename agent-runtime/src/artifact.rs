@@ -1,0 +1,488 @@
+//! Typed, runtime-managed artifacts shared by tools and agent executions.
+//!
+//! Artifacts keep structured values out of the conversation transcript. A
+//! reference identifies an immutable value; it is not an authorization token.
+//! Every read is checked against the trusted access context supplied by the
+//! host runtime.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+use uuid::Uuid;
+
+/// Opaque identity of an artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ArtifactId(Uuid);
+
+impl ArtifactId {
+    fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for ArtifactId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+/// Stable, serializable reference to one immutable artifact revision.
+///
+/// The reference is safe to include in model context or tool arguments, but
+/// possession of it does not grant access to the underlying value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactRef {
+    pub id: ArtifactId,
+    pub type_id: String,
+    pub schema_version: u32,
+    pub revision: u64,
+}
+
+/// Trusted identity and execution scope supplied by the host, never by a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactAccessContext {
+    pub principal_id: String,
+    pub conversation_id: Option<String>,
+    pub run_id: Option<Uuid>,
+}
+
+/// Initial artifact lifecycle scopes.
+///
+/// Run-scoped artifacts are visible only during their creating run. Conversation
+/// artifacts may be reused by later runs belonging to the same principal and
+/// conversation. Persistent cross-conversation sharing is intentionally not
+/// supported by this first implementation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum ArtifactScope {
+    Run { run_id: Uuid },
+    Conversation { conversation_id: String },
+}
+
+/// Trust/validation state assigned by trusted host or tool code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactValidation {
+    Unverified,
+    Validated,
+    Invalid,
+}
+
+/// Records how an artifact was produced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactProvenance {
+    /// Tool or runtime operation that produced the artifact.
+    pub source: String,
+    pub run_id: Option<Uuid>,
+    /// Inputs from which this artifact was derived.
+    #[serde(default)]
+    pub parents: Vec<ArtifactRef>,
+}
+
+/// Metadata retained independently of the artifact payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactMetadata {
+    pub type_id: String,
+    pub schema_version: u32,
+    pub revision: u64,
+    pub description: String,
+    pub owner_id: String,
+    pub scope: ArtifactScope,
+    pub provenance: ArtifactProvenance,
+    pub validation: ArtifactValidation,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Complete artifact value returned only after access has been checked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Artifact {
+    pub id: ArtifactId,
+    pub metadata: ArtifactMetadata,
+    pub value: Value,
+}
+
+impl Artifact {
+    pub fn reference(&self) -> ArtifactRef {
+        ArtifactRef {
+            id: self.id,
+            type_id: self.metadata.type_id.clone(),
+            schema_version: self.metadata.schema_version,
+            revision: self.metadata.revision,
+        }
+    }
+
+    /// Build a bounded, payload-free description suitable for model context.
+    pub fn descriptor(&self) -> ArtifactDescriptor {
+        ArtifactDescriptor {
+            reference: self.reference(),
+            description: self.metadata.description.clone(),
+            validation: self.metadata.validation,
+            created_at: self.metadata.created_at,
+        }
+    }
+}
+
+/// Compact artifact information that can be exposed to a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactDescriptor {
+    pub reference: ArtifactRef,
+    pub description: String,
+    pub validation: ArtifactValidation,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Input for creating a new immutable artifact.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewArtifact {
+    pub type_id: String,
+    pub schema_version: u32,
+    pub description: String,
+    pub scope: ArtifactScope,
+    pub provenance: ArtifactProvenance,
+    pub validation: ArtifactValidation,
+    pub value: Value,
+}
+
+/// Errors returned by artifact storage and resolution.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum ArtifactError {
+    #[error("artifact was not found")]
+    NotFound,
+    #[error("artifact access is not permitted")]
+    AccessDenied,
+    #[error("artifact reference type does not match the stored artifact")]
+    TypeMismatch,
+    #[error("artifact schema version does not match the stored artifact")]
+    SchemaVersionMismatch,
+    #[error("artifact reference revision does not match the stored artifact")]
+    RevisionMismatch,
+    #[error("artifact scope does not match the current execution context")]
+    InvalidScope,
+    #[error("artifact metadata is invalid: {0}")]
+    InvalidMetadata(String),
+    #[error("artifact store lock is unavailable")]
+    StoreUnavailable,
+}
+
+/// Storage contract used by the runtime. Implementations must enforce access
+/// checks on every read; artifact IDs must never be treated as bearer tokens.
+#[async_trait]
+pub trait ArtifactStore: Send + Sync {
+    async fn create(
+        &self,
+        access: &ArtifactAccessContext,
+        artifact: NewArtifact,
+    ) -> Result<ArtifactDescriptor, ArtifactError>;
+
+    async fn get(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<Artifact, ArtifactError>;
+}
+
+/// In-memory implementation for local execution and deterministic tests.
+///
+/// Values are immutable after creation. A later change must create a new
+/// artifact and link it to the previous revision through provenance.
+#[derive(Debug, Clone, Default)]
+pub struct InMemoryArtifactStore {
+    artifacts: Arc<RwLock<HashMap<ArtifactId, Artifact>>>,
+}
+
+impl InMemoryArtifactStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn validate_scope(
+        access: &ArtifactAccessContext,
+        scope: &ArtifactScope,
+    ) -> Result<(), ArtifactError> {
+        if access.principal_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "principal_id must not be empty".into(),
+            ));
+        }
+
+        let allowed = match scope {
+            ArtifactScope::Run { run_id } => access.run_id == Some(*run_id),
+            ArtifactScope::Conversation { conversation_id } => {
+                !conversation_id.trim().is_empty()
+                    && access.conversation_id.as_deref() == Some(conversation_id.as_str())
+            }
+        };
+
+        if allowed {
+            Ok(())
+        } else {
+            Err(ArtifactError::InvalidScope)
+        }
+    }
+}
+
+#[async_trait]
+impl ArtifactStore for InMemoryArtifactStore {
+    async fn create(
+        &self,
+        access: &ArtifactAccessContext,
+        artifact: NewArtifact,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
+        if artifact.type_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "type_id must not be empty".into(),
+            ));
+        }
+        if artifact.schema_version == 0 {
+            return Err(ArtifactError::InvalidMetadata(
+                "schema_version must be greater than zero".into(),
+            ));
+        }
+        if artifact.description.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "description must not be empty".into(),
+            ));
+        }
+        Self::validate_scope(access, &artifact.scope)?;
+
+        let id = ArtifactId::new();
+        let value = Artifact {
+            id,
+            metadata: ArtifactMetadata {
+                type_id: artifact.type_id,
+                schema_version: artifact.schema_version,
+                revision: 1,
+                description: artifact.description,
+                owner_id: access.principal_id.clone(),
+                scope: artifact.scope,
+                provenance: artifact.provenance,
+                validation: artifact.validation,
+                created_at: Utc::now(),
+            },
+            value: artifact.value,
+        };
+
+        let descriptor = value.descriptor();
+        self.artifacts
+            .write()
+            .map_err(|_| ArtifactError::StoreUnavailable)?
+            .insert(id, value);
+
+        Ok(descriptor)
+    }
+
+    async fn get(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<Artifact, ArtifactError> {
+        let artifacts = self
+            .artifacts
+            .read()
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let artifact = artifacts
+            .get(&reference.id)
+            .ok_or(ArtifactError::NotFound)?;
+
+        if artifact.metadata.owner_id != access.principal_id {
+            return Err(ArtifactError::AccessDenied);
+        }
+
+        Self::validate_scope(access, &artifact.metadata.scope)?;
+
+        if reference.type_id != artifact.metadata.type_id {
+            return Err(ArtifactError::TypeMismatch);
+        }
+        if reference.schema_version != artifact.metadata.schema_version {
+            return Err(ArtifactError::SchemaVersionMismatch);
+        }
+        if reference.revision != artifact.metadata.revision {
+            return Err(ArtifactError::RevisionMismatch);
+        }
+
+        Ok(artifact.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn access() -> ArtifactAccessContext {
+        ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(Uuid::from_u128(1)),
+        }
+    }
+
+    fn new_artifact(scope: ArtifactScope) -> NewArtifact {
+        NewArtifact {
+            type_id: "temporal.resolved_date".into(),
+            schema_version: 1,
+            description: "Resolved date for a calendar event".into(),
+            scope,
+            provenance: ArtifactProvenance {
+                source: "temporal.resolve".into(),
+                run_id: Some(Uuid::from_u128(1)),
+                parents: Vec::new(),
+            },
+            validation: ArtifactValidation::Validated,
+            value: serde_json::json!({
+                "date": "2026-12-01",
+                "weekday": "Tuesday"
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn creates_and_resolves_an_immutable_artifact() {
+        let store = InMemoryArtifactStore::new();
+        let access = access();
+        let descriptor = store
+            .create(
+                &access,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(descriptor.reference.type_id, "temporal.resolved_date");
+        assert_eq!(descriptor.validation, ArtifactValidation::Validated);
+
+        let resolved = store.get(&access, &descriptor.reference).await.unwrap();
+        assert_eq!(resolved.value["weekday"], "Tuesday");
+        assert_eq!(resolved.reference(), descriptor.reference);
+    }
+
+    #[tokio::test]
+    async fn artifact_id_does_not_grant_cross_user_access() {
+        let store = InMemoryArtifactStore::new();
+        let owner = access();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut other_user = owner;
+        other_user.principal_id = "user-2".into();
+
+        assert_eq!(
+            store.get(&other_user, &descriptor.reference).await,
+            Err(ArtifactError::AccessDenied)
+        );
+    }
+
+    #[tokio::test]
+    async fn run_scoped_artifact_cannot_be_read_from_another_run() {
+        let store = InMemoryArtifactStore::new();
+        let owner = access();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut another_run = owner;
+        another_run.run_id = Some(Uuid::from_u128(2));
+
+        assert_eq!(
+            store.get(&another_run, &descriptor.reference).await,
+            Err(ArtifactError::InvalidScope)
+        );
+    }
+
+    #[tokio::test]
+    async fn conversation_scoped_artifact_can_be_reused_by_another_run() {
+        let store = InMemoryArtifactStore::new();
+        let owner = access();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-1".into(),
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut next_run = owner;
+        next_run.run_id = Some(Uuid::from_u128(2));
+
+        assert!(store.get(&next_run, &descriptor.reference).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn rejects_forged_type_and_revision_information() {
+        let store = InMemoryArtifactStore::new();
+        let access = access();
+        let descriptor = store
+            .create(
+                &access,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut forged_type = descriptor.reference.clone();
+        forged_type.type_id = "calendar.event".into();
+        assert_eq!(
+            store.get(&access, &forged_type).await,
+            Err(ArtifactError::TypeMismatch)
+        );
+
+        let mut forged_revision = descriptor.reference;
+        forged_revision.revision = 2;
+        assert_eq!(
+            store.get(&access, &forged_revision).await,
+            Err(ArtifactError::RevisionMismatch)
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_metadata_and_scope_on_creation() {
+        let store = InMemoryArtifactStore::new();
+        let access = access();
+        let mut invalid = new_artifact(ArtifactScope::Run {
+            run_id: Uuid::from_u128(1),
+        });
+        invalid.type_id.clear();
+        assert!(matches!(
+            store.create(&access, invalid).await,
+            Err(ArtifactError::InvalidMetadata(_))
+        ));
+
+        assert_eq!(
+            store
+                .create(
+                    &access,
+                    new_artifact(ArtifactScope::Run {
+                        run_id: Uuid::from_u128(2),
+                    }),
+                )
+                .await,
+            Err(ArtifactError::InvalidScope)
+        );
+    }
+}
