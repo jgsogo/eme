@@ -9,11 +9,11 @@ use agent_models::{
 use agent_runtime::{
     Agent, AgentModel, AgentRegistry, AgentRuntime, AllowListPolicy, CancellationToken,
     ModelAdapter, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink,
-    InMemoryArtifactStore, RoutedModelTurn, Tool, ToolContext, ToolDefinition, ToolDispatcher,
+    RoutedModelTurn, Tool, ToolContext, ToolDefinition, ToolDispatcher,
     ToolError, ToolRegistry,
 };
 use agent_service::{AgentRuntimeResolver, ResolvedAgent};
-use agent_storage::FamilyStore;
+use agent_storage::{FamilyStore, SqliteArtifactStore};
 use books_tool::BookStore;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -72,10 +72,13 @@ impl ConfiguredAgentResolver {
         model_registry.apply_overrides(model_catalog_overrides);
         let models = Arc::new(model_registry);
 
-        // One process-wide store is shared by all agents and delegated runs.
-        // It is intentionally in-memory for this first integration step; durable
-        // artifact persistence will be introduced separately through agent-storage.
-        let artifact_store = Arc::new(InMemoryArtifactStore::new());
+        // One durable store is shared by all agents and delegated runs. The
+        // SQLite adapter lives in agent-storage; runtime/tool code only sees
+        // the backend-independent ArtifactStore contract.
+        let artifact_store = Arc::new(
+            SqliteArtifactStore::open(data_dir.join("artifacts.sqlite"))
+                .context("opening SQLite artifact storage")?,
+        );
         let mut tools = ToolRegistry::new().with_artifact_store(artifact_store);
         let books = BookStore::open(data_dir.join("books.sqlite")).context("opening personal book collection")?;
         books_tool::register_tools(&mut tools, books.clone()).context("registering book collection tools")?;
