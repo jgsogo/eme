@@ -1,7 +1,7 @@
 //! Trusted host-provided metadata passed to every tool invocation.
 
-use uuid::Uuid;
 use crate::CancellationToken;
+use uuid::Uuid;
 
 use super::FamilyContext;
 
