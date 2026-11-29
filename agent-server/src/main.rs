@@ -180,6 +180,7 @@ async fn main() -> Result<()> {
     let providers_catalog = resolver.provider_catalog();
     let notes_store = resolver.notes.clone();
     let books_store = resolver.books.clone();
+    let artifact_store = Arc::clone(&resolver.artifact_store);
     let telegram_agents = agents.list().to_vec();
     let executor = Arc::new(AgentRuntimeExecutor::new(resolver));
     let identity_store = Arc::new(
@@ -301,6 +302,7 @@ async fn main() -> Result<()> {
             .app_data(web::Data::new(Arc::clone(&model_catalog_override_store)))
             .app_data(web::Data::new(Arc::clone(&model_catalog_update_lock)))
             .app_data(web::Data::new(Arc::clone(&conversation_store)))
+            .app_data(web::Data::new(Arc::clone(&artifact_store)))
             .app_data(web::Data::new(Arc::clone(&execution_store)))
             .app_data(web::Data::new(Arc::clone(&identity_store)))
             .app_data(web::Data::new(Arc::clone(&family_service)))

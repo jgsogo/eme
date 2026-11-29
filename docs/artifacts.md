@@ -60,7 +60,7 @@ Artifacts are not automatically visible everywhere. Their scope defines where th
 - **Run-scoped artifacts** belong to one agent execution. They are useful for temporary intermediate results and cannot be resolved from a different run.
 - **Conversation-scoped artifacts** belong to a conversation and can be reused by later runs in that same conversation, subject to the same principal's access checks.
 
-This initial model does not imply global sharing across conversations. Broader sharing, retention, expiration, and lifecycle policies require explicit design rather than being accidental consequences of storing a value.
+This initial model does not imply global sharing across conversations. Broader sharing remains out of scope. Artifacts may carry an explicit expiry deadline; expired references are rejected, and trusted lifecycle code can prune expired rows or delete all artifacts in an exact owner/scope pair. No implicit retention period is imposed.
 
 ### Provenance and validation
 
@@ -126,15 +126,15 @@ The first implementation establishes the domain model and storage contract in `a
 - The store checks principal ownership, scope, and reference consistency on every read.
 - The store API is asynchronous and backend-independent.
 - `InMemoryArtifactStore` provides a process-local implementation for deterministic tests and early integration.
-- `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server still needs explicit wiring to select it; the in-memory implementation remains the current default.
+- `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server opens `artifacts.sqlite` in its data directory and shares one store across configured agents and delegated runs. The adapter supports explicit expiry, expiry pruning, and owner/scope deletion; no automatic TTL is configured by default.
 
 There are important limits to the current implementation:
 
-- The in-memory store is volatile: artifacts do not survive a process restart.
-- The runtime currently defines a payload-free `ArtifactDescriptor`, but this PR does not yet integrate descriptors into model context.
+- `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
+- The runtime includes authorized, bounded artifact descriptors in model context.
 - This PR does not automatically turn tool outputs into artifacts or add artifact-aware production tools.
-- It does not add persistence, retention/expiration policies, a public API, or UI.
+- Automatic retention policy selection and account-level deletion remain separate work. The server deletes conversation-scoped artifacts when a conversation is deleted; cleanup is retryable if artifact deletion fails.
 
-Those are separate steps. In particular, durable storage belongs behind the store contract and should be implemented outside `agent-runtime`, so the runtime does not become coupled to a database. Model-context integration and artifact-aware tools can then be added incrementally, with tests for access boundaries and end-to-end workflows.
+Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are still being developed separately, with explicit tests for access boundaries and end-to-end workflows.
 
 The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated.

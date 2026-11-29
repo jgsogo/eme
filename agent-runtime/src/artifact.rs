@@ -100,6 +100,9 @@ pub struct ArtifactMetadata {
     pub provenance: ArtifactProvenance,
     pub validation: ArtifactValidation,
     pub created_at: DateTime<Utc>,
+    /// Optional retention deadline. Expired artifacts cannot be resolved.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 /// Complete artifact value returned only after access has been checked.
@@ -127,6 +130,7 @@ impl Artifact {
             description: self.metadata.description.clone(),
             validation: self.metadata.validation,
             created_at: self.metadata.created_at,
+            expires_at: self.metadata.expires_at.clone(),
         }
     }
 }
@@ -138,6 +142,8 @@ pub struct ArtifactDescriptor {
     pub description: String,
     pub validation: ArtifactValidation,
     pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 /// Input for creating a new immutable artifact.
@@ -149,6 +155,9 @@ pub struct NewArtifact {
     pub scope: ArtifactScope,
     pub provenance: ArtifactProvenance,
     pub validation: ArtifactValidation,
+    /// Optional absolute expiry time. `None` means no automatic expiry.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
     pub value: Value,
 }
 
@@ -167,6 +176,8 @@ pub enum ArtifactError {
     RevisionMismatch,
     #[error("artifact scope does not match the current execution context")]
     InvalidScope,
+    #[error("artifact has expired")]
+    Expired,
     #[error("artifact metadata is invalid: {0}")]
     InvalidMetadata(String),
     #[error("artifact store lock is unavailable")]
@@ -323,6 +334,7 @@ impl ArtifactStore for InMemoryArtifactStore {
                 provenance: artifact.provenance,
                 validation: artifact.validation,
                 created_at: Utc::now(),
+                expires_at: artifact.expires_at,
             },
             value: artifact.value,
         };
@@ -354,6 +366,14 @@ impl ArtifactStore for InMemoryArtifactStore {
         }
 
         Self::validate_scope(access, &artifact.metadata.scope)?;
+        if artifact
+            .metadata
+            .expires_at
+            .as_ref()
+            .is_some_and(|expires_at| expires_at <= &Utc::now())
+        {
+            return Err(ArtifactError::Expired);
+        }
 
         if reference.type_id != artifact.metadata.type_id {
             return Err(ArtifactError::TypeMismatch);
@@ -385,6 +405,14 @@ impl ArtifactStore for InMemoryArtifactStore {
             return Err(ArtifactError::AccessDenied);
         }
         Self::validate_scope(access, &artifact.metadata.scope)?;
+        if artifact
+            .metadata
+            .expires_at
+            .as_ref()
+            .is_some_and(|expires_at| expires_at <= &Utc::now())
+        {
+            return Err(ArtifactError::Expired);
+        }
         if reference.type_id != artifact.metadata.type_id {
             return Err(ArtifactError::TypeMismatch);
         }
@@ -423,6 +451,7 @@ mod tests {
                 parents: Vec::new(),
             },
             validation: ArtifactValidation::Validated,
+            expires_at: None,
             value: serde_json::json!({
                 "date": "2026-12-01",
                 "weekday": "Tuesday"
@@ -570,6 +599,25 @@ mod tests {
                 )
                 .await,
             Err(ArtifactError::InvalidScope)
+        );
+    }
+    #[tokio::test]
+    async fn expired_artifacts_cannot_be_resolved_or_described() {
+        let store = InMemoryArtifactStore::new();
+        let access = access();
+        let mut artifact = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        artifact.expires_at = Some(Utc::now() - chrono::Duration::seconds(1));
+        let descriptor = store.create(&access, artifact).await.unwrap();
+
+        assert_eq!(
+            store.get(&access, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
+        );
+        assert_eq!(
+            store.describe(&access, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
         );
     }
 }

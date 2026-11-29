@@ -1132,6 +1132,7 @@ mod family_context_tests {
                         parents: Vec::new(),
                     },
                     validation: ArtifactValidation::Validated,
+                    expires_at: None,
                     value: json!({"datetime":"2026-12-02T09:30:00+01:00","secret":"not in context"}),
                 },
             )

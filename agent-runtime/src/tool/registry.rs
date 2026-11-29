@@ -328,6 +328,7 @@ mod registration_tests {
                         parents: Vec::new(),
                     },
                     validation: ArtifactValidation::Validated,
+                    expires_at: None,
                     value: serde_json::json!({"answer": 42}),
                 },
             )
