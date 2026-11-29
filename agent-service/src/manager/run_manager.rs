@@ -8,7 +8,8 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    CancellationToken, EventSink, Message, RunEventKind as RuntimeRunEventKind, ToolContext,
+    CancellationToken, CheckpointAccess, CheckpointSink, EventSink, Message,
+    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
 use chrono::{DateTime, Utc};
@@ -103,6 +104,13 @@ impl RunManager {
                         .await
                     {
                         error!(run_id = %run_id, %storage_error, "failed to persist run start");
+                    }
+
+                    let mut context = context;
+                    if let Some(storage) = current_storage(&persistence) {
+                        context.checkpoints = Some(CheckpointAccess::new(Arc::new(
+                            StorageCheckpointSink(storage),
+                        )));
                     }
 
                     info!(run_id = %run.id, agent = %run.agent, "agent run started");
@@ -828,6 +836,25 @@ impl RunManager {
                     .map(|message| message.message)
                     .collect()
             })
+    }
+}
+
+struct StorageCheckpointSink(Arc<dyn ExecutionStore>);
+
+#[async_trait::async_trait]
+impl CheckpointSink for StorageCheckpointSink {
+    async fn save_checkpoint(&self, checkpoint: RuntimeCheckpoint) -> Result<(), String> {
+        self.0
+            .save_checkpoint(agent_storage::ExecutionCheckpoint {
+                run_id: checkpoint.run_id,
+                revision: checkpoint.revision,
+                schema_version: checkpoint.schema_version,
+                boundary: checkpoint.boundary,
+                payload: checkpoint.payload,
+                created_at: checkpoint.created_at,
+            })
+            .await
+            .map_err(|error| error.to_string())
     }
 }
 
