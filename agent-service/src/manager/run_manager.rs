@@ -746,9 +746,12 @@ impl RunManager {
             .get_checkpoint(run_id.as_uuid())
             .await
             .map_err(|error| error.to_string())?;
-        let (history, message_offset, persisted_message_count, resume_checkpoint) = if let Some(checkpoint) = stored_checkpoint {
+        let (history, message_offset, persisted_message_count, resume_checkpoint) = {
+            if let Some(checkpoint) = stored_checkpoint {
                 if checkpoint.run_id != run_id.as_uuid() {
-                    return Err("stored checkpoint run identifier does not match the requested run".into());
+                    return Err(
+                        "stored checkpoint run identifier does not match the requested run".into(),
+                    );
                 }
                 let checkpoint = RuntimeCheckpoint {
                     run_id: checkpoint.run_id,
@@ -763,11 +766,17 @@ impl RunManager {
                 {
                     CheckpointRecovery::Resume(recovered) => recovered,
                     CheckpointRecovery::RequiresIntervention { .. } => {
-                        return Err("checkpoint has unresolved tool calls and requires intervention".into());
+                        return Err(
+                            "checkpoint has unresolved tool calls and requires intervention"
+                                .into(),
+                        );
                     }
                 };
                 if recovered.run_id != run_id.as_uuid() {
-                    return Err("checkpoint payload run identifier does not match the requested run".into());
+                    return Err(
+                        "checkpoint payload run identifier does not match the requested run"
+                            .into(),
+                    );
                 }
 
                 let mut persisted_count = None;
@@ -777,7 +786,9 @@ impl RunManager {
                         .await
                         .map_err(|error| error.to_string())?;
                     if existing.len() > recovered.messages.len() {
-                        return Err("durable conversation transcript is ahead of the checkpoint".into());
+                        return Err(
+                            "durable conversation transcript is ahead of the checkpoint".into(),
+                        );
                     }
                     for (index, message) in existing.iter().enumerate() {
                         let durable = serde_json::to_value(&message.message)
@@ -785,7 +796,10 @@ impl RunManager {
                         let checkpoint_message = serde_json::to_value(&recovered.messages[index])
                             .map_err(|error| error.to_string())?;
                         if durable != checkpoint_message {
-                            return Err("durable conversation transcript does not match the checkpoint prefix".into());
+                            return Err(
+                                "durable conversation transcript does not match the checkpoint prefix"
+                                    .into(),
+                            );
                         }
                     }
                     let mut sequence = existing
@@ -816,7 +830,9 @@ impl RunManager {
                 )
             } else {
                 if stored.status == StoredRunStatus::Running {
-                    return Err("running run has no safe checkpoint and requires intervention".into());
+                    return Err(
+                        "running run has no safe checkpoint and requires intervention".into(),
+                    );
                 }
                 let (history, count) = if let Some(conversation_id) = stored.conversation_id {
                     let messages = storage
@@ -829,7 +845,9 @@ impl RunManager {
                         return Err("queued run has no persisted input message".into());
                     };
                     if content != &stored.input {
-                        return Err("queued run input does not match the durable transcript".into());
+                        return Err(
+                            "queued run input does not match the durable transcript".into(),
+                        );
                     }
                     let count = messages.len() as u64;
                     let history_len = messages.len().saturating_sub(1);
@@ -846,7 +864,8 @@ impl RunManager {
                 };
                 let offset = history.len() + 1;
                 (history, offset, count, None)
-            };
+            }
+        };
 
         let mut run = from_stored_run(stored);
         run.status = RunStatus::Queued;
