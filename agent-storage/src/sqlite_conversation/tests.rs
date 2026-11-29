@@ -149,7 +149,9 @@ fn reassigning_agent_preserves_conversation_history_and_active_selection() {
     let messages = vec![Message::User {
         content: "keep this history".into(),
     }];
-    store.save_messages(conversation.id, messages.clone()).unwrap();
+    store
+        .save_messages(conversation.id, messages.clone())
+        .unwrap();
 
     assert_eq!(store.reassign_agent("assistant", "secretario").unwrap(), 1);
     let migrated = store.get(conversation.id).unwrap();
