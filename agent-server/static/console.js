@@ -1247,25 +1247,19 @@ $("task-execution-dialog")?.addEventListener("click",event=>{
 });
 
 
-// One-shot agent conversations are temporary conversations: they use the
-// regular conversation/run pipeline, then soft-delete their conversation once
-// the run has reached a terminal state. Closing the dialog never cancels a run.
+// One-shot conversations are independent temporary conversations. Each activation
+// creates a fresh dialog and execution state; closing a dialog does not cancel its run.
 const oneShotTerminalStatuses = new Set(["completed","failed","cancelled","timed_out","max_iterations_reached"]);
-let oneShotExecution = null;
-let oneShotPollTimer = null;
-let oneShotProfileConfig = null;
 
 function installOneShotAction() {
   const newConversationButton = $("new-conversation");
   if (!newConversationButton || $("one-shot-open")) return;
-
   const mobile = document.body.dataset.layout === "mobile";
   const actions = document.createElement("div");
   actions.id = "conversation-create-actions";
   actions.className = "conversation-create-actions";
   newConversationButton.parentNode.insertBefore(actions, newConversationButton);
   actions.append(newConversationButton);
-
   const button = document.createElement("button");
   button.id = "one-shot-open";
   button.type = "button";
@@ -1275,174 +1269,122 @@ function installOneShotAction() {
   button.title = "Start a one-shot agent conversation";
   if (mobile) button.style.fontSize = "23px";
   actions.append(button);
-
   if (mobile) {
     const overview = $("conversations-overview");
     if (overview) {
-      const updateVisibility = () => {
-        button.hidden = overview.scrollTop > 8;
-      };
+      const updateVisibility = () => { button.hidden = overview.scrollTop > 8; };
       overview.addEventListener("scroll", updateVisibility, { passive: true });
       updateVisibility();
     }
   }
-
-  const dialog = document.createElement("dialog");
-  dialog.id = "one-shot-dialog";
-  dialog.className = "modal-dialog new-conversation-dialog";
-  dialog.setAttribute("aria-labelledby", "one-shot-title");
-  dialog.innerHTML = `
-    <form id="one-shot-form" class="notes-editor">
-      <div class="family-details-heading">
-        <div><h3 id="one-shot-title">One-shot agent</h3><p class="hint">Send a prompt to an agent and receive a single result. The temporary conversation is removed when execution finishes.</p></div>
-        <button id="one-shot-close" type="button" class="secondary">Close</button>
-      </div>
-      <p class="hint">This uses the agent and family configured in your <a id="one-shot-config-link" href="/console/profile#one-shot">profile</a>.</p>
-      <label for="one-shot-prompt">Prompt</label>
-      <textarea id="one-shot-prompt" rows="6" required placeholder="What would you like the agent to do?"></textarea>
-      <div class="notes-actions"><button id="one-shot-submit" type="submit">Send</button></div>
-      <p id="one-shot-status" class="hint" role="status" aria-live="polite"></p>
-      <section id="one-shot-result" class="one-shot-result" hidden aria-live="polite"></section>
-    </form>`;
-  document.body.append(dialog);
-
-  const style = document.createElement("style");
-  style.textContent = `
-    #one-shot-dialog { width:min(620px,calc(100vw - 28px)); max-height:min(86vh,900px); overflow:auto; }
-    #one-shot-dialog textarea { width:100%; min-height:130px; resize:vertical; box-sizing:border-box; }
-    #one-shot-dialog .one-shot-result { margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--panel2); overflow-wrap:anywhere; }
-    #one-shot-dialog .one-shot-result h4 { margin:0 0 10px; }
-    #one-shot-dialog .one-shot-result .markdown-content { line-height:1.55; }
-    #one-shot-dialog .one-shot-result pre { white-space:pre-wrap; overflow-wrap:anywhere; }
-    #one-shot-dialog .one-shot-result[hidden] { display:none; }
-  `;
-  document.head.append(style);
-
   button.addEventListener("click", openOneShotDialog);
-  $("one-shot-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
-  $("one-shot-form").addEventListener("submit", startOneShotExecution);
-}
-
-function renderOneShotAgentDescription() {
-  const agent = state.agents.find(item => item.name === $("one-shot-agent")?.value);
-  const description = $("one-shot-agent-description");
-  if (description) description.textContent = agent?.description || "";
 }
 
 async function openOneShotDialog() {
-  const dialog = $("one-shot-dialog");
-  if (!dialog) return;
   const mobile = document.body.dataset.layout === "mobile";
-  const link = $("one-shot-config-link");
+  const dialog = document.createElement("dialog");
+  dialog.className = "modal-dialog new-conversation-dialog one-shot-dialog";
+  dialog.setAttribute("aria-labelledby", "one-shot-title");
+  dialog.innerHTML = `
+    <form class="notes-editor one-shot-form">
+      <div class="family-details-heading">
+        <div><h3 id="one-shot-title">One-shot agent</h3><p class="hint">Send a prompt to an agent and receive a single result. The temporary conversation is removed when execution finishes.</p></div>
+        <button type="button" class="secondary one-shot-close">Close</button>
+      </div>
+      <p class="hint">This uses the agent and family configured in your <a class="one-shot-config-link" href="/console/profile#one-shot">profile</a>.</p>
+      <label>Prompt</label><textarea class="one-shot-prompt" rows="6" required placeholder="What would you like the agent to do?"></textarea>
+      <div class="notes-actions"><button class="one-shot-submit" type="submit">Send</button></div>
+      <p class="hint one-shot-status" role="status" aria-live="polite"></p>
+      <section class="one-shot-result" hidden aria-live="polite"></section>
+    </form>`;
+  document.body.append(dialog);
+  const style = document.createElement("style");
+  style.textContent = `
+    .one-shot-dialog { width:min(620px,calc(100vw - 28px)); max-height:min(86vh,900px); overflow:auto; }
+    .one-shot-dialog textarea { width:100%; min-height:130px; resize:vertical; box-sizing:border-box; }
+    .one-shot-dialog .one-shot-result { margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--panel2); overflow-wrap:anywhere; }
+    .one-shot-dialog .one-shot-result h4 { margin:0 0 10px; }
+    .one-shot-dialog .one-shot-result .markdown-content { line-height:1.55; }
+    .one-shot-dialog .one-shot-result pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .one-shot-dialog .one-shot-result[hidden] { display:none; }
+  `;
+  document.head.append(style);
+  const prompt = dialog.querySelector(".one-shot-prompt");
+  const submit = dialog.querySelector(".one-shot-submit");
+  const status = dialog.querySelector(".one-shot-status");
+  const resultElement = dialog.querySelector(".one-shot-result");
+  const link = dialog.querySelector(".one-shot-config-link");
   if (link) link.href = mobile ? "/mobile/profile#one-shot" : "/console/profile#one-shot";
-  try {
-    oneShotProfileConfig = await api("/profile");
-  } catch (error) {
-    $("one-shot-status").textContent = "Could not load your one-shot profile configuration: " + error.message;
-    dialog.showModal();
-    return;
-  }
-  if (!oneShotExecution || oneShotTerminalStatuses.has(oneShotExecution.status)) {
-    $("one-shot-prompt").disabled = false;
-    $("one-shot-submit").disabled = !oneShotProfileConfig.one_shot_agent;
-    $("one-shot-submit").textContent = "Send";
-    $("one-shot-status").textContent = oneShotProfileConfig.one_shot_agent ? "" : "Configure a one-shot agent in your profile to get started.";
-    $("one-shot-result").hidden = true;
-    $("one-shot-result").innerHTML = "";
-    if (oneShotExecution?.status && oneShotTerminalStatuses.has(oneShotExecution.status)) {
-      oneShotExecution = null;
-      $("one-shot-prompt").value = "";
+  const instance = { status:"idle", conversationId:null, runId:null, response:null, error:null, cleanupError:null, config:null };
+
+  const render = () => {
+    const active = instance.status !== "idle" && !oneShotTerminalStatuses.has(instance.status);
+    prompt.disabled = submit.disabled = active || !instance.config?.one_shot_agent;
+    submit.textContent = active ? "Running…" : "Send";
+    status.textContent = active
+      ? (instance.status === "queued" ? "Queued…" : "Running… You can close this window; execution will continue.")
+      : (oneShotTerminalStatuses.has(instance.status)
+        ? (instance.cleanupError ? "Execution finished, but temporary conversation cleanup failed: " + instance.cleanupError : "Execution finished. Temporary conversation is being removed.")
+        : (!instance.config?.one_shot_agent ? "Configure a one-shot agent in your profile to get started." : ""));
+    if (instance.response || instance.error) {
+      resultElement.hidden = false;
+      resultElement.innerHTML = '<h4>' + (instance.error ? "Execution result" : "Result") + '</h4>' +
+        (instance.response ? '<div class="markdown-content">' + renderMarkdown(instance.response) + '</div>' : '') +
+        (instance.error ? '<p class="error">' + escapeHtml(instance.error) + '</p>' : '');
     }
-  } else {
-    renderOneShotExecution();
+  };
+  const poll = async () => {
+    if (!instance.runId || oneShotTerminalStatuses.has(instance.status)) return;
+    try {
+      const run = await api("/runs/" + encodeURIComponent(instance.runId));
+      instance.status = run.status;
+      instance.response = run.response || null;
+      instance.error = run.error || null;
+      render();
+      if (oneShotTerminalStatuses.has(run.status)) return;
+    } catch (error) { status.textContent = "Checking execution status… " + error.message; }
+    window.setTimeout(poll, 1200);
+  };
+
+  dialog.querySelector(".one-shot-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  try {
+    instance.config = await api("/profile");
+  } catch (error) {
+    status.textContent = "Could not load your one-shot profile configuration: " + error.message;
   }
+  render();
   dialog.showModal();
-  if (!oneShotExecution) $("one-shot-prompt").focus();
-}
-
-function renderOneShotExecution() {
-  if (!oneShotExecution) return;
-  const active = !oneShotTerminalStatuses.has(oneShotExecution.status);
-  $("one-shot-prompt").disabled = active;
-  $("one-shot-submit").disabled = active;
-  $("one-shot-submit").textContent = active ? "Running…" : "Start another one-shot";
-  $("one-shot-status").textContent = active
-    ? (oneShotExecution.status === "queued" ? "Queued…" : "Running… You can close this window; execution will continue.")
-    : (oneShotExecution.cleanupError
-      ? "Execution finished, but temporary conversation cleanup failed: " + oneShotExecution.cleanupError
-      : "Execution finished. Temporary conversation is being removed.");
-  const result = $("one-shot-result");
-  if (oneShotExecution.response || oneShotExecution.error) {
-    result.hidden = false;
-    result.innerHTML = '<h4>' + (oneShotExecution.error ? "Execution result" : "Result") + '</h4>' +
-      (oneShotExecution.response ? '<div class="markdown-content">' + renderMarkdown(oneShotExecution.response) + '</div>' : '') +
-      (oneShotExecution.error ? '<p class="error">' + escapeHtml(oneShotExecution.error) + '</p>' : '');
-  }
-}
-
-async function startOneShotExecution(event) {
-  event.preventDefault();
-  if (oneShotExecution && !oneShotTerminalStatuses.has(oneShotExecution.status)) return;
-  const agent = oneShotProfileConfig?.one_shot_agent;
-  const familyId = oneShotProfileConfig?.one_shot_family_id || null;
-  const message = $("one-shot-prompt").value.trim();
-  const input = [oneShotProfileConfig?.one_shot_prompt, message].map(value => (value || "").trim()).filter(Boolean).join("\n\n");
-  if (!agent || !message) {
-    $("one-shot-status").textContent = !agent ? "Configure a one-shot agent in your profile." : "Enter a prompt.";
-    return;
-  }
-  oneShotExecution = { status:"creating", agent, input, response:null, error:null, conversationId:null, runId:null };
-  $("one-shot-prompt").disabled = true;
-  $("one-shot-submit").disabled = true;
-  $("one-shot-status").textContent = "Preparing one-shot execution…";
-  try {
-    const conversation = await api("/conversations", {
-      method:"POST",
-      body:JSON.stringify({agent, family_id:familyId})
-    });
-    oneShotExecution.conversationId = conversation.id;
-    const submitted = await api("/conversations/" + encodeURIComponent(conversation.id) + "/runs", {
-      method:"POST",
-      body:JSON.stringify({input, one_shot:true})
-    });
-    oneShotExecution.runId = submitted.run_id;
-    oneShotExecution.status = submitted.status || "queued";
-    renderOneShotExecution();
-    void pollOneShotExecution();
-  } catch (error) {
-    oneShotExecution.status = "failed";
-    oneShotExecution.error = error.message;
-    if (oneShotExecution.conversationId) {
-      try { await api("/conversations/" + encodeURIComponent(oneShotExecution.conversationId), {method:"DELETE"}); }
-      catch (cleanupError) { oneShotExecution.cleanupError = cleanupError.message; }
+  prompt.focus();
+  dialog.querySelector(".one-shot-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (instance.status !== "idle") return;
+    const agent = instance.config?.one_shot_agent;
+    const familyId = instance.config?.one_shot_family_id || null;
+    const message = prompt.value.trim();
+    const input = [instance.config?.one_shot_prompt, message].map(value => (value || "").trim()).filter(Boolean).join("\n\n");
+    if (!agent || !message) { status.textContent = !agent ? "Configure a one-shot agent in your profile." : "Enter a prompt."; return; }
+    instance.status = "creating";
+    prompt.disabled = submit.disabled = true;
+    status.textContent = "Preparing one-shot execution…";
+    try {
+      const conversation = await api("/conversations", {method:"POST",body:JSON.stringify({agent,family_id:familyId})});
+      instance.conversationId = conversation.id;
+      const submitted = await api("/conversations/" + encodeURIComponent(conversation.id) + "/runs", {method:"POST",body:JSON.stringify({input,one_shot:true})});
+      instance.runId = submitted.run_id;
+      instance.status = submitted.status || "queued";
+      render();
+      void poll();
+    } catch (error) {
+      instance.status = "failed";
+      instance.error = error.message;
+      if (instance.conversationId) {
+        try { await api("/conversations/" + encodeURIComponent(instance.conversationId), {method:"DELETE"}); }
+        catch (cleanupError) { instance.cleanupError = cleanupError.message; }
+      }
+      render();
     }
-    renderOneShotExecution();
-  }
-}
-
-async function pollOneShotExecution() {
-  if (!oneShotExecution?.runId || oneShotTerminalStatuses.has(oneShotExecution.status)) return;
-  try {
-    const run = await api("/runs/" + encodeURIComponent(oneShotExecution.runId));
-    oneShotExecution.status = run.status;
-    oneShotExecution.response = run.response || null;
-    oneShotExecution.error = run.error || null;
-    if (oneShotTerminalStatuses.has(run.status)) {
-      // The server owns cleanup so it still happens if this page is closed.
-      renderOneShotExecution();
-      return;
-    }
-    renderOneShotExecution();
-  } catch (error) {
-    $("one-shot-status").textContent = "Checking execution status… " + error.message;
-  }
-  if (!oneShotPollTimer) {
-    oneShotPollTimer = window.setTimeout(() => {
-      oneShotPollTimer = null;
-      void pollOneShotExecution();
-    }, 1200);
-  }
+  });
 }
 
 installOneShotAction();
