@@ -241,10 +241,10 @@ mod tests {
     fn unsupported_schema_and_malformed_payload_are_rejected() {
         let mut checkpoint = checkpoint(vec![assistant(vec![])]);
         checkpoint.schema_version = 99;
-        assert_eq!(
+        assert!(matches!(
             inspect_checkpoint(&checkpoint),
             Err(CheckpointRecoveryError::UnsupportedSchemaVersion(99))
-        );
+        ));
         checkpoint.schema_version = RUNTIME_CHECKPOINT_SCHEMA_VERSION;
         checkpoint.payload = json!({"messages": "invalid", "iteration": 2});
         assert!(matches!(
@@ -256,17 +256,17 @@ mod tests {
     #[test]
     fn inconsistent_tool_history_is_rejected() {
         let checkpoint = checkpoint(vec![result("missing", "unknown.tool")]);
-        assert_eq!(
+        assert!(matches!(
             inspect_checkpoint(&checkpoint),
-            Err(CheckpointRecoveryError::UnknownToolResult("missing".into()))
-        );
+            Err(CheckpointRecoveryError::UnknownToolResult(id)) if id == "missing"
+        ));
         let checkpoint = checkpoint(vec![
             assistant(vec![call("call-1", "tool.one")]),
             result("call-1", "tool.two"),
         ]);
-        assert_eq!(
+        assert!(matches!(
             inspect_checkpoint(&checkpoint),
-            Err(CheckpointRecoveryError::ToolNameMismatch("call-1".into()))
-        );
+            Err(CheckpointRecoveryError::ToolNameMismatch(id)) if id == "call-1"
+        ));
     }
 }
