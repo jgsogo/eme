@@ -1394,8 +1394,36 @@ mod family_context_tests {
             )
             .await
             .unwrap();
+        let unverified_descriptor = store
+            .create(
+                &ArtifactAccessContext {
+                    principal_id: "user-1".into(),
+                    conversation_id: Some("conversation-1".into()),
+                    run_id: None,
+                },
+                NewArtifact {
+                    type_id: "google.calendar_event".into(),
+                    schema_version: 1,
+                    description: "Unverified calendar event".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "test.unverified".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Unverified,
+                    expires_at: None,
+                    value: json!({"event": {"id": "unverified-event"}}),
+                },
+            )
+            .await
+            .unwrap();
         let access = ArtifactAccess::new(store.clone(), access_context);
         let reference_output = serde_json::to_string(&json!({"artifact": descriptor})).unwrap();
+        let unverified_output =
+            serde_json::to_string(&json!({"artifact": unverified_descriptor})).unwrap();
         let messages = vec![
             Message::Tool {
                 tool_call_id: "call-1".into(),
@@ -1409,6 +1437,13 @@ mod family_context_tests {
                 name: "google_calendar_create_event".into(),
                 content: reference_output,
                 is_error: true,
+                provider_metadata: None,
+            },
+            Message::Tool {
+                tool_call_id: "call-3".into(),
+                name: "google_calendar_create_event".into(),
+                content: unverified_output,
+                is_error: false,
                 provider_metadata: None,
             },
             Message::Assistant {
