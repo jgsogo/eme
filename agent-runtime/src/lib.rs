@@ -13,6 +13,7 @@
 mod agent;
 mod agent_registry;
 mod artifact;
+mod checkpoint;
 mod error;
 mod evaluation;
 mod model;
@@ -29,6 +30,7 @@ pub use artifact::{
     ArtifactMetadata, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactStore,
     ArtifactValidation, InMemoryArtifactStore, NewArtifact,
 };
+pub use checkpoint::{CheckpointAccess, CheckpointSink, RuntimeCheckpoint};
 pub use error::{ErrorCategory, RuntimeError};
 pub(crate) use model::FixedModelRouter;
 pub use model::{
