@@ -3,7 +3,10 @@
 mod types;
 pub(crate) use types::*;
 
-use agent_runtime::{Tool, ToolContext, ToolError};
+use agent_runtime::{
+    ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact, Tool, ToolContext,
+    ToolError,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -111,7 +114,7 @@ impl Tool for GetDateInfo {
 }
 #[async_trait]
 impl Tool for ParseDateTime {
-    async fn execute(&self, _context: &ToolContext, a: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
         let s = req(&a, "value")?;
         let z = tz(a.get("timezone").and_then(Value::as_str).unwrap_or("UTC"))?;
         let d = if let Some(f) = a.get("format").and_then(Value::as_str) {
@@ -129,10 +132,54 @@ impl Tool for ParseDateTime {
         } else {
             instant(s, z)?
         };
-        let l = d.with_timezone(&z);
-        output(
-            json!({"input":s,"datetime":l.to_rfc3339_opts(SecondsFormat::Millis,false),"date":l.date_naive().to_string(),"timezone":z.name(),"unix_timestamp":d.timestamp(),"unix_timestamp_millis":d.timestamp_millis()}),
-        )
+        let local = d.with_timezone(&z);
+        let datetime = local.to_rfc3339_opts(SecondsFormat::Millis, false);
+        let mut result = json!({
+            "input": s,
+            "datetime": datetime,
+            "date": local.date_naive().to_string(),
+            "timezone": z.name(),
+            "unix_timestamp": d.timestamp(),
+            "unix_timestamp_millis": d.timestamp_millis()
+        });
+
+        // The resolved instant is authoritative. Store it separately from the
+        // conversational result so downstream tools can consume the exact value.
+        let scope = context
+            .conversation_id
+            .as_ref()
+            .map(|conversation_id| ArtifactScope::Conversation {
+                conversation_id: conversation_id.clone(),
+            })
+            .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }));
+        if let (Some(access), Some(scope)) = (&context.artifacts, scope) {
+            let descriptor = access
+                .create(NewArtifact {
+                    type_id: "temporal.resolved_datetime".into(),
+                    schema_version: 1,
+                    description: format!("Resolved instant in {}", z.name()),
+                    scope,
+                    provenance: ArtifactProvenance {
+                        source: "common.datetime.parse_datetime".into(),
+                        run_id: context.run_id,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    value: json!({
+                        "datetime": datetime,
+                        "date": local.date_naive().to_string(),
+                        "timezone": z.name(),
+                        "unix_timestamp": d.timestamp(),
+                        "unix_timestamp_millis": d.timestamp_millis()
+                    }),
+                })
+                .await
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            result["artifact"] = serde_json::to_value(descriptor)
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+        }
+
+        output(result)
     }
 }
 #[cfg(test)]
@@ -172,5 +219,46 @@ mod tests {
     #[tokio::test]
     async fn custom_parse() {
         assert!(ParseDateTime.execute(&ToolContext::default(), json!({"value":"15/01/2026 12:30","format":"%d/%m/%Y %H:%M","timezone":"Europe/Madrid"})).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn parsed_datetime_returns_a_scoped_artifact_reference() {
+        use agent_runtime::{InMemoryArtifactStore, ToolDispatcher, ToolRegistry};
+        use std::sync::Arc;
+
+        let mut registry =
+            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                agent_runtime::ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type":"object"}),
+                },
+                ParseDateTime,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            ..ToolContext::default()
+        };
+
+        let result = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value":"2026-12-02T09:30:00","timezone":"Europe/Madrid"}),
+            )
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+
+        assert_eq!(result["date"], "2026-12-02");
+        assert_eq!(
+            result["artifact"]["reference"]["type_id"],
+            "temporal.resolved_datetime"
+        );
+        assert_eq!(result["artifact"]["validation"], "validated");
     }
 }

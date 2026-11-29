@@ -1,6 +1,6 @@
 //! Agent-facing Google Calendar event creation and update tools.
 use crate::{GoogleCalendarRuntimeConfig, calendar::GoogleCalendarClient};
-use agent_runtime::{Tool, ToolContext, ToolError};
+use agent_runtime::{ArtifactRef, Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
@@ -20,10 +20,38 @@ impl Tool for GoogleCalendarCreateEvent {
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_create_event")?;
         let summary = required_string(&arguments, "summary", "google_calendar_create_event")?;
-        let start = required_datetime(&arguments, "start", "google_calendar_create_event")?;
-        let end = required_datetime(&arguments, "end", "google_calendar_create_event")?;
-        if parse_datetime(start, "start", "google_calendar_create_event")?
-            >= parse_datetime(end, "end", "google_calendar_create_event")?
+        let has_start_artifact = arguments.get("start_artifact").is_some();
+        let has_end_artifact = arguments.get("end_artifact").is_some();
+        let (start, end) = match (has_start_artifact, has_end_artifact) {
+            (true, true) => (
+                resolve_datetime_artifact(
+                    context,
+                    &arguments,
+                    "start_artifact",
+                    "google_calendar_create_event",
+                )
+                .await?,
+                resolve_datetime_artifact(
+                    context,
+                    &arguments,
+                    "end_artifact",
+                    "google_calendar_create_event",
+                )
+                .await?,
+            ),
+            (false, false) => (
+                required_datetime(&arguments, "start", "google_calendar_create_event")?.to_owned(),
+                required_datetime(&arguments, "end", "google_calendar_create_event")?.to_owned(),
+            ),
+            _ => {
+                return invalid(
+                    "google_calendar_create_event",
+                    "provide both start_artifact and end_artifact",
+                );
+            }
+        };
+        if parse_datetime(&start, "start", "google_calendar_create_event")?
+            >= parse_datetime(&end, "end", "google_calendar_create_event")?
         {
             return invalid(
                 "google_calendar_create_event",
@@ -199,6 +227,48 @@ async fn authorized_client(
     Ok((client, authorized, public_id))
 }
 
+async fn resolve_datetime_artifact(
+    context: &ToolContext,
+    arguments: &Value,
+    name: &str,
+    tool: &str,
+) -> Result<String, ToolError> {
+    let reference: ArtifactRef =
+        serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
+            ToolError::InvalidArguments {
+                tool_name: tool.into(),
+                errors: vec![format!("'{name}' is required.")],
+            }
+        })?)
+        .map_err(|error| ToolError::InvalidArguments {
+            tool_name: tool.into(),
+            errors: vec![format!(
+                "'{name}' is not a valid artifact reference: {error}"
+            )],
+        })?;
+    if reference.type_id != "temporal.resolved_datetime" {
+        return invalid(
+            tool,
+            &format!("'{name}' must reference a temporal.resolved_datetime artifact"),
+        );
+    }
+    let access = context.artifacts.as_ref().ok_or_else(|| {
+        ToolError::Execution("artifact access is not configured for this tool call".into())
+    })?;
+    let artifact = access
+        .get(&reference)
+        .await
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
+    let datetime = artifact
+        .value
+        .get("datetime")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime value")))?
+        .to_owned();
+    parse_datetime(&datetime, name, tool)?;
+    Ok(datetime)
+}
+
 fn required_string<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a str, ToolError> {
     args.get(name)
         .and_then(|value| value.as_str())
@@ -285,5 +355,88 @@ mod tests {
         );
         assert_eq!(event["id"], "event-1");
         assert!(event.get("organizer").is_none());
+    }
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+    use agent_runtime::{
+        ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
+        InMemoryArtifactStore, NewArtifact, ToolDefinition, ToolDispatcher, ToolRegistry,
+    };
+    use async_trait::async_trait;
+    use std::sync::Arc;
+
+    struct ResolveArtifact;
+
+    #[async_trait]
+    impl Tool for ResolveArtifact {
+        async fn execute(
+            &self,
+            context: &ToolContext,
+            arguments: Value,
+        ) -> Result<String, ToolError> {
+            resolve_datetime_artifact(context, &arguments, "start_artifact", "test").await
+        }
+    }
+
+    #[tokio::test]
+    async fn resolves_datetime_artifact_through_registry_scoped_access() {
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let access = agent_runtime::ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: Some("conversation-1".into()),
+            run_id: None,
+        };
+        let descriptor = store
+            .create(
+                &access,
+                NewArtifact {
+                    type_id: "temporal.resolved_datetime".into(),
+                    schema_version: 1,
+                    description: "Resolved event start".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    value: json!({"datetime":"2026-12-02T09:30:00.000+01:00"}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        registry
+            .register(
+                ToolDefinition {
+                    name: "resolve".into(),
+                    description: "Resolve a datetime artifact".into(),
+                    parameters: json!({"type":"object"}),
+                },
+                ResolveArtifact,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: None,
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(
+                &context,
+                "resolve",
+                json!({"start_artifact":descriptor.reference}),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result, "2026-12-02T09:30:00.000+01:00");
     }
 }
