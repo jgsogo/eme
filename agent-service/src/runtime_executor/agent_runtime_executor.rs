@@ -100,6 +100,11 @@ impl AgentRuntimeExecutor {
                         result.events
                     },
                     messages: Some(result.messages),
+                    artifacts: if matches!(outcome, ExecutionOutcome::Completed(_)) {
+                        result.artifacts
+                    } else {
+                        Vec::new()
+                    },
                 })
             }
             Err(failure) => Ok(ExecutionReport {
@@ -110,6 +115,7 @@ impl AgentRuntimeExecutor {
                     failure.events
                 },
                 messages: Some(failure.messages),
+                artifacts: Vec::new(),
             }),
         }
     }
