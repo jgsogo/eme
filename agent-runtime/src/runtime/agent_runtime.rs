@@ -17,7 +17,7 @@ use crate::{
     Agent, AgentModel, ArtifactAccess, ArtifactDescriptor, ArtifactRef, Authorization,
     ErrorCategory, FixedModelRouter, Message, ModelError, ModelRequest, ModelRouter,
     ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine, RoutedModelTurn, RuntimeError,
-    ToolContext, ToolDispatcher, ToolError,
+    RuntimeCheckpoint, ToolContext, ToolDispatcher, ToolError,
 };
 use tokio::sync::mpsc;
 
@@ -500,6 +500,7 @@ impl AgentRuntime {
             .map(|timeout| tokio::time::Instant::now() + timeout);
 
         let mut events = Vec::new();
+        let mut checkpoint_revision = 0_u64;
         // Runtime-owned execution history is the source of truth for evaluation.
         let mut executed_tools = HashSet::<String>::new();
         messages.push(Message::User {
@@ -819,6 +820,32 @@ impl AgentRuntime {
                     is_error,
                     provider_metadata: call.provider_metadata.clone(),
                 });
+
+                // A checkpoint is safe only after the tool has returned and its
+                // result has been incorporated into the conversation state.
+                if let Some(checkpoints) = context.checkpoints.as_ref() {
+                    checkpoint_revision = checkpoint_revision.saturating_add(1);
+                    let checkpoint = RuntimeCheckpoint {
+                        run_id,
+                        revision: checkpoint_revision,
+                        schema_version: 1,
+                        boundary: "after_tool_result".into(),
+                        payload: serde_json::json!({
+                            "messages": &messages,
+                            "iteration": iteration,
+                        }),
+                        created_at: chrono::Utc::now(),
+                    };
+                    if let Err(error) = checkpoints.save(checkpoint).await {
+                        return Err(RunFailure {
+                            run_id,
+                            error: RuntimeError::Checkpoint(error),
+                            messages,
+                            events,
+                            iterations: iteration,
+                        });
+                    }
+                }
 
                 // The in-flight tool completed and its result is now part of the
                 // conversation. Stop before starting another tool or model request.
