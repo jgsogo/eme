@@ -133,7 +133,7 @@ There are important limits to the current implementation:
 - `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
 - The runtime includes authorized, bounded artifact descriptors in model context.
 - This PR does not automatically turn tool outputs into artifacts or add artifact-aware production tools.
-- Automatic retention policy selection and integration with conversation/account deletion, a public artifact API and UI remain separate work.
+- Automatic retention policy selection and account-level deletion remain separate work. The server deletes conversation-scoped artifacts when a conversation is deleted; cleanup is retryable if artifact deletion fails.
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are still being developed separately, with explicit tests for access boundaries and end-to-end workflows.
 

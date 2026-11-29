@@ -35,6 +35,7 @@ pub(super) struct ConfiguredAgentResolver {
     tools: Arc<ToolRegistry>,
     pub(super) notes: NotesStore,
     pub(super) books: BookStore,
+    pub(super) artifact_store: Arc<SqliteArtifactStore>,
 }
 
 impl ConfiguredAgentResolver {
@@ -79,7 +80,7 @@ impl ConfiguredAgentResolver {
             SqliteArtifactStore::open(data_dir.join("artifacts.sqlite"))
                 .context("opening SQLite artifact storage")?,
         );
-        let mut tools = ToolRegistry::new().with_artifact_store(artifact_store);
+        let mut tools = ToolRegistry::new().with_artifact_store(Arc::clone(&artifact_store));
         let books = BookStore::open(data_dir.join("books.sqlite")).context("opening personal book collection")?;
         books_tool::register_tools(&mut tools, books.clone()).context("registering book collection tools")?;
         alexa_tool::register_tools(&mut tools).context("registering Alexa tools")?;
@@ -152,6 +153,7 @@ impl ConfiguredAgentResolver {
             tools,
             notes,
             books,
+            artifact_store,
         })
     }
 }
