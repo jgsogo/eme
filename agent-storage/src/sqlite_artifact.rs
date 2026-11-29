@@ -497,6 +497,9 @@ mod tests {
                 .unwrap(),
             1
         );
-        assert_eq!(store.get(&owner, &descriptor.reference).await, Err(ArtifactError::NotFound));
+        assert_eq!(
+            store.get(&owner, &descriptor.reference).await,
+            Err(ArtifactError::NotFound)
+        );
     }
 }
