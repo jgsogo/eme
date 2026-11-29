@@ -100,7 +100,7 @@ impl AgentRuntimeExecutor {
                         result.events
                     },
                     messages: Some(result.messages),
-                    artifacts: if matches!(outcome, ExecutionOutcome::Completed(_)) {
+                    artifacts: if matches!(&outcome, ExecutionOutcome::Completed(_)) {
                         result.artifacts
                     } else {
                         Vec::new()
