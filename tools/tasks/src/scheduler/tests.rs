@@ -51,6 +51,7 @@ impl RunExecutor for RecordingExecutor {
             outcome: ExecutionOutcome::Completed(None),
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
