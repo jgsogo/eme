@@ -180,7 +180,8 @@ max_iterations = 14
 
 The configured family agents use `secretario` as the main entry point:
 
-- `secretario`: personal assistance, request routing, tasks, notes, books and calendars.
+- `secretario`: personal assistance, request routing, tasks, notes and calendars.
+- `adso`: books, reading recommendations, personal collections, library catalogues and copy availability.
 - `arguiñano`: recipes, meal planning, school menus, participation and shopping lists.
 - `alfred`: connected-home monitoring and control through Home Assistant.
 - `pregonero`: general internet research and family communications.
