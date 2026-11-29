@@ -8,8 +8,9 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    Artifact, CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
-    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext, inspect_checkpoint,
+    Artifact, CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink,
+    Message, RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
+    inspect_checkpoint,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
 use chrono::{DateTime, Utc};
