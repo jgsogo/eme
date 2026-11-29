@@ -4,7 +4,8 @@ mod types;
 pub(crate) use types::*;
 
 use agent_runtime::{
-    ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact, Tool, ToolContext, ToolError,
+    ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact, Tool, ToolContext,
+    ToolError,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
@@ -150,9 +151,7 @@ impl Tool for ParseDateTime {
             .map(|conversation_id| ArtifactScope::Conversation {
                 conversation_id: conversation_id.clone(),
             })
-            .or_else(|| {
-                context.run_id.map(|run_id| ArtifactScope::Run { run_id })
-            });
+            .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }));
         if let (Some(access), Some(scope)) = (&context.artifacts, scope) {
             let descriptor = access
                 .create(NewArtifact {
@@ -228,8 +227,8 @@ mod tests {
         use std::sync::Arc;
         use uuid::Uuid;
 
-        let mut registry = ToolRegistry::new()
-            .with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        let mut registry =
+            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
         registry
             .register(
                 agent_runtime::ToolDefinition {
