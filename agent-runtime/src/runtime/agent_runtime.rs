@@ -1432,7 +1432,7 @@ mod checkpoint_resume_tests {
         );
         let run_id = Uuid::new_v4();
 
-        let failure = runtime
+        let failure = match runtime
             .resume(
                 checkpoint(run_id, 2, true),
                 &agent(),
@@ -1440,7 +1440,10 @@ mod checkpoint_resume_tests {
                 CancellationToken::new(),
             )
             .await
-            .unwrap_err();
+        {
+            Ok(_) => panic!("unresolved tool calls must require intervention"),
+            Err(failure) => failure,
+        };
 
         assert_eq!(failure.run_id, run_id);
         assert!(failure.error.to_string().contains("requires intervention"));
