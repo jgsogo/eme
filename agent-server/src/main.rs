@@ -190,7 +190,10 @@ async fn main() -> Result<()> {
         .reassign_one_shot_agent("assistant", "secretario")
         .context("reassigning saved one-shot agent preferences")?;
     if reassigned_profiles > 0 {
-        info!(count = reassigned_profiles, "one-shot agent preferences reassigned to Secretario");
+        info!(
+            count = reassigned_profiles,
+            "one-shot agent preferences reassigned to Secretario"
+        );
     }
     let conversation_store = Arc::new(
         SqliteConversationStore::open(&conversation_database)
