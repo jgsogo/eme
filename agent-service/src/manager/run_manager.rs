@@ -767,15 +767,13 @@ impl RunManager {
                     CheckpointRecovery::Resume(recovered) => recovered,
                     CheckpointRecovery::RequiresIntervention { .. } => {
                         return Err(
-                            "checkpoint has unresolved tool calls and requires intervention"
-                                .into(),
+                            "checkpoint has unresolved tool calls and requires intervention".into(),
                         );
                     }
                 };
                 if recovered.run_id != run_id.as_uuid() {
                     return Err(
-                        "checkpoint payload run identifier does not match the requested run"
-                            .into(),
+                        "checkpoint payload run identifier does not match the requested run".into(),
                     );
                 }
 
@@ -787,7 +785,7 @@ impl RunManager {
                         .map_err(|error| error.to_string())?;
                     if existing.len() > recovered.messages.len() {
                         return Err(
-                            "durable conversation transcript is ahead of the checkpoint".into(),
+                            "durable conversation transcript is ahead of the checkpoint".into()
                         );
                     }
                     for (index, message) in existing.iter().enumerate() {
@@ -845,9 +843,7 @@ impl RunManager {
                         return Err("queued run has no persisted input message".into());
                     };
                     if content != &stored.input {
-                        return Err(
-                            "queued run input does not match the durable transcript".into(),
-                        );
+                        return Err("queued run input does not match the durable transcript".into());
                     }
                     let count = messages.len() as u64;
                     let history_len = messages.len().saturating_sub(1);
