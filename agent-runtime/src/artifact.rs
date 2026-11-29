@@ -189,7 +189,6 @@ pub trait ArtifactStore: Send + Sync {
     ) -> Result<Artifact, ArtifactError>;
 }
 
-
 /// Scoped artifact access capability injected by the runtime into tool context.
 ///
 /// Tools can resolve or create artifacts through this handle, but cannot obtain
@@ -201,10 +200,7 @@ pub struct ArtifactAccess {
 }
 
 impl ArtifactAccess {
-    pub(crate) fn new(
-        store: Arc<dyn ArtifactStore>,
-        context: ArtifactAccessContext,
-    ) -> Self {
+    pub(crate) fn new(store: Arc<dyn ArtifactStore>, context: ArtifactAccessContext) -> Self {
         Self { store, context }
     }
 
@@ -212,10 +208,7 @@ impl ArtifactAccess {
         self.store.get(&self.context, reference).await
     }
 
-    pub async fn create(
-        &self,
-        artifact: NewArtifact,
-    ) -> Result<ArtifactDescriptor, ArtifactError> {
+    pub async fn create(&self, artifact: NewArtifact) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.create(&self.context, artifact).await
     }
 }
