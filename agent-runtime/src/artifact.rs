@@ -683,6 +683,37 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn inspection_is_authorized_and_bounded() {
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let context = access();
+        let descriptor = store
+            .create(
+                &context,
+                NewArtifact {
+                    value: serde_json::json!({
+                        "title": "A useful result",
+                        "items": (0..100).map(|index| format!("item-{index}")).collect::<Vec<_>>(),
+                        "large": "x".repeat(10_000)
+                    }),
+                    ..new_artifact(ArtifactScope::Conversation {
+                        conversation_id: "conversation-1".into(),
+                    })
+                },
+            )
+            .await
+            .unwrap();
+        let access = ArtifactAccess::new(Arc::clone(&store) as Arc<dyn ArtifactStore>, context.clone());
+        let inspected = access.inspect(&descriptor.reference).await.unwrap();
+        assert_eq!(inspected.preview["title"], "A useful result");
+        assert!(serde_json::to_vec(&inspected.preview).unwrap().len() <= MAX_INSPECTION_BYTES + 128);
+
+        let mut other = context;
+        other.principal_id = "other-user".into();
+        let denied = ArtifactAccess::new(store, other).inspect(&descriptor.reference).await;
+        assert_eq!(denied, Err(ArtifactError::AccessDenied));
+    }
+
+    #[tokio::test]
     async fn expired_artifacts_cannot_be_resolved_or_described() {
         let store = InMemoryArtifactStore::new();
         let access = access();
