@@ -189,6 +189,54 @@ pub trait ArtifactStore: Send + Sync {
     ) -> Result<Artifact, ArtifactError>;
 }
 
+
+/// Scoped artifact access capability injected by the runtime into tool context.
+///
+/// Tools can resolve or create artifacts through this handle, but cannot obtain
+/// the underlying store or choose the authenticated principal themselves.
+#[derive(Clone)]
+pub struct ArtifactAccess {
+    store: Arc<dyn ArtifactStore>,
+    context: ArtifactAccessContext,
+}
+
+impl ArtifactAccess {
+    pub(crate) fn new(
+        store: Arc<dyn ArtifactStore>,
+        context: ArtifactAccessContext,
+    ) -> Self {
+        Self { store, context }
+    }
+
+    pub async fn get(&self, reference: &ArtifactRef) -> Result<Artifact, ArtifactError> {
+        self.store.get(&self.context, reference).await
+    }
+
+    pub async fn create(
+        &self,
+        artifact: NewArtifact,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
+        self.store.create(&self.context, artifact).await
+    }
+}
+
+impl std::fmt::Debug for ArtifactAccess {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ArtifactAccess")
+            .field("context", &self.context)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for ArtifactAccess {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.store, &other.store) && self.context == other.context
+    }
+}
+
+impl Eq for ArtifactAccess {}
+
 /// In-memory implementation for local execution and deterministic tests.
 ///
 /// Values are immutable after creation. A later change must create a new
