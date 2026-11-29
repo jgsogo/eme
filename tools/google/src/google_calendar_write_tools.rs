@@ -426,8 +426,9 @@ mod tests {
 mod artifact_tests {
     use super::*;
     use agent_runtime::{
-        ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
-        InMemoryArtifactStore, NewArtifact, ToolDefinition, ToolDispatcher, ToolRegistry,
+        ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+        ArtifactValidation, InMemoryArtifactStore, NewArtifact, ToolDefinition, ToolDispatcher,
+        ToolRegistry,
     };
     use async_trait::async_trait;
     use std::sync::Arc;
@@ -474,7 +475,7 @@ mod artifact_tests {
     #[tokio::test]
     async fn calendar_write_result_is_stored_as_a_scoped_artifact() {
         let store = Arc::new(InMemoryArtifactStore::new());
-        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        let mut registry = ToolRegistry::new().with_artifact_store(store.clone());
         registry
             .register(
                 ToolDefinition {
@@ -501,11 +502,15 @@ mod artifact_tests {
             serde_json::from_value(descriptor["reference"].clone()).unwrap();
         assert_eq!(reference.type_id, "google.calendar_event");
 
-        let artifact = context
-            .artifacts
-            .as_ref()
-            .expect("registry injects scoped artifact access")
-            .get(&reference)
+        let artifact = store
+            .get(
+                &ArtifactAccessContext {
+                    principal_id: "user-1".into(),
+                    conversation_id: Some("conversation-1".into()),
+                    run_id: None,
+                },
+                &reference,
+            )
             .await
             .unwrap();
         assert_eq!(artifact.value["calendar_id"], "calendar-1");
