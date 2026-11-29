@@ -1,7 +1,7 @@
 use super::*;
 use crate::RunId;
 use agent_runtime::{
-    CancellationToken, EventSink, Message, RunEvent as RuntimeEvent,
+    CancellationToken, EventSink, Message, RuntimeCheckpoint, RunEvent as RuntimeEvent,
     RunEventKind as RuntimeEventKind, ToolContext,
 };
 use agent_storage::{
@@ -538,6 +538,165 @@ async fn coordinator_exposes_resumable_checkpoint_without_replaying_tools() {
         Some(agent_runtime::CheckpointRecovery::Resume(recovered))
             if recovered.run_id == run_id && recovered.checkpoint_revision == 4
     ));
+
+    drop(manager);
+    drop(storage);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test]
+async fn coordinator_resumes_a_durable_checkpoint_through_the_worker() {
+    struct ResumeOnlyExecutor;
+
+    #[async_trait]
+    impl RunExecutor for ResumeOnlyExecutor {
+        async fn execute(
+            &self,
+            _run_id: RunId,
+            _agent: String,
+            _input: String,
+            _history: Vec<Message>,
+            _context: ToolContext,
+            _cancellation: CancellationToken,
+        ) -> Result<ExecutionReport, String> {
+            Err("recovery must not restart the original input".into())
+        }
+
+        async fn resume(
+            &self,
+            checkpoint: RuntimeCheckpoint,
+            _agent: String,
+            context: ToolContext,
+            _cancellation: CancellationToken,
+            _event_sink: Arc<dyn EventSink>,
+        ) -> Result<ExecutionReport, String> {
+            assert_eq!(context.run_id, Some(checkpoint.run_id));
+            let agent_runtime::CheckpointRecovery::Resume(recovered) =
+                agent_runtime::inspect_checkpoint(&checkpoint).map_err(|error| error.to_string())?
+            else {
+                return Err("checkpoint unexpectedly requires intervention".into());
+            };
+            let mut messages = recovered.messages;
+            messages.push(Message::Assistant {
+                content: Some("resumed answer".into()),
+                tool_calls: Vec::new(),
+                model_id: Some("test/model".into()),
+                generated_at: Some(chrono::Utc::now()),
+            });
+            Ok(ExecutionReport {
+                outcome: ExecutionOutcome::Completed(Some("resumed answer".into())),
+                runtime_events: Vec::new(),
+                messages: Some(messages),
+            })
+        }
+    }
+
+    let directory =
+        std::env::temp_dir().join(format!("eme-checkpoint-resume-{} ", Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("executions.sqlite");
+    let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+    let run_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    storage
+        .insert_run(StoredRun {
+            id: run_id,
+            conversation_id: None,
+            agent: "assistant".into(),
+            input: "continue".into(),
+            status: StoredRunStatus::Running,
+            created_at: now,
+            started_at: Some(now),
+            finished_at: None,
+            response: None,
+            error: None,
+        })
+        .await
+        .unwrap();
+    for (sequence, kind) in [(0, "queued"), (1, "started")] {
+        storage
+            .append_event(StoredRunEvent {
+                run_id,
+                sequence,
+                kind: kind.into(),
+                iteration: None,
+                tool_name: None,
+                model_id: None,
+                next_model_id: None,
+                model_candidates: None,
+                attempted_candidates: None,
+                error_category: None,
+                occurred_at: now,
+            })
+            .await
+            .unwrap();
+    }
+    storage
+        .save_checkpoint(ExecutionCheckpoint {
+            run_id,
+            revision: 3,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: serde_json::json!({
+                "iteration": 1,
+                "messages": [
+                    {"User": {"content": "continue"}},
+                    {"Assistant": {
+                        "content": null,
+                        "tool_calls": [{
+                            "id": "call-1",
+                            "name": "calendar.create_event",
+                            "arguments": {},
+                            "provider_metadata": null
+                        }],
+                        "model_id": null,
+                        "generated_at": null
+                    }},
+                    {"Tool": {
+                        "tool_call_id": "call-1",
+                        "name": "calendar.create_event",
+                        "content": "created",
+                        "is_error": false,
+                        "provider_metadata": null
+                    }}
+                ]
+            }),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+    let manager = RunManager::new(Arc::new(ResumeOnlyExecutor), 1, 2)
+        .unwrap()
+        .with_storage(storage.clone());
+    let id = RunId::from_uuid(run_id);
+    assert_eq!(manager.list().await[0].status, crate::RunStatus::Running);
+    manager.resume(id, ToolContext::default()).await.unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if manager
+                .get(id)
+                .await
+                .is_some_and(|run| run.status == crate::RunStatus::Completed)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("resumed run should complete");
+
+    let run = manager.get(id).await.unwrap();
+    assert_eq!(run.response.as_deref(), Some("resumed answer"));
+    let events = storage.list_events(run_id, None).await.unwrap();
+    assert_eq!(
+        events.iter().map(|event| event.sequence).collect::<Vec<_>>(),
+        vec![0, 1, 2, 3]
+    );
+    assert_eq!(events[2].kind, "started");
+    assert_eq!(events[3].kind, "completed");
 
     drop(manager);
     drop(storage);
