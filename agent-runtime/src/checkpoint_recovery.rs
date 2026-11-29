@@ -95,13 +95,13 @@ pub fn inspect_checkpoint(
             crate::Message::Assistant { tool_calls, .. } => {
                 for call in tool_calls {
                     if calls.insert(call.id.clone(), call.name.clone()).is_some() {
-                        return Err(CheckpointRecoveryError::DuplicateToolCall(
-                            call.id.clone(),
-                        ));
+                        return Err(CheckpointRecoveryError::DuplicateToolCall(call.id.clone()));
                     }
                 }
             }
-            crate::Message::Tool { tool_call_id, name, .. } => {
+            crate::Message::Tool {
+                tool_call_id, name, ..
+            } => {
                 let Some(expected_name) = calls.get(tool_call_id) else {
                     return Err(CheckpointRecoveryError::UnknownToolResult(
                         tool_call_id.clone(),
@@ -194,12 +194,13 @@ mod tests {
     #[test]
     fn complete_tool_boundary_is_resumable() {
         let checkpoint = checkpoint(vec![
-            Message::User { content: "hello".into() },
+            Message::User {
+                content: "hello".into(),
+            },
             assistant(vec![call("call-1", "calendar.create_event")]),
             result("call-1", "calendar.create_event"),
         ]);
-        let CheckpointRecovery::Resume(recovered) = inspect_checkpoint(&checkpoint).unwrap()
-        else {
+        let CheckpointRecovery::Resume(recovered) = inspect_checkpoint(&checkpoint).unwrap() else {
             panic!("expected a resumable checkpoint");
         };
         assert_eq!(recovered.run_id, checkpoint.run_id);
