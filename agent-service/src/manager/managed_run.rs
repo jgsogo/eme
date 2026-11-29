@@ -2,7 +2,7 @@
 
 use crate::{Run, RunEvent, RunEventKind, RunId};
 use agent_runtime::{
-    CancellationToken, Message, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
+    CancellationToken, Message, RuntimeCheckpoint, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
     ToolContext,
 };
 use tokio::sync::broadcast;
@@ -14,6 +14,7 @@ pub(super) struct ManagedRun {
     pub(super) history: Vec<Message>,
     pub(super) context: ToolContext,
     pub(super) persisted_message_count: Option<u64>,
+    pub(super) resume_checkpoint: Option<RuntimeCheckpoint>,
     pub(super) event_sender: broadcast::Sender<(RunId, RunEvent)>,
 }
 
