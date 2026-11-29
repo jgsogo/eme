@@ -1391,7 +1391,7 @@ mod family_context_tests {
             )
             .await
             .unwrap();
-        let access = ArtifactAccess::new(store, access_context);
+        let access = ArtifactAccess::new(store.clone(), access_context);
         let reference_output = serde_json::to_string(&json!({"artifact": descriptor})).unwrap();
         let messages = vec![
             Message::Tool {
@@ -1425,7 +1425,7 @@ mod family_context_tests {
         );
 
         let other_access = ArtifactAccess::new(
-            access.store.clone(),
+            store.clone(),
             ArtifactAccessContext {
                 principal_id: "user-2".into(),
                 conversation_id: Some("conversation-1".into()),
