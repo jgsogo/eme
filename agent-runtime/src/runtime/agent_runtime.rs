@@ -1294,3 +1294,150 @@ mod family_context_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod checkpoint_resume_tests {
+    use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+
+    use agent_models::ModelError;
+    use async_trait::async_trait;
+    use chrono::Utc;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::{
+        Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, Message,
+        ModelRequest, ModelTurn, RuntimeCheckpoint, ToolCall, ToolContext, ToolRegistry,
+    };
+
+    struct CapturingModel {
+        request: Mutex<Option<ModelRequest>>,
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl AgentModel for CapturingModel {
+        async fn complete(&self, request: ModelRequest) -> Result<ModelTurn, ModelError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            *self.request.lock().unwrap() = Some(request);
+            Ok(ModelTurn {
+                usage: None,
+                content: Some("resumed successfully".into()),
+                tool_calls: Vec::new(),
+            })
+        }
+    }
+
+    fn checkpoint(run_id: Uuid, iteration: usize, unresolved: bool) -> RuntimeCheckpoint {
+        let call = ToolCall {
+            id: "call-1".into(),
+            name: "calendar.create_event".into(),
+            arguments: json!({"title": "Already created"}),
+            provider_metadata: None,
+        };
+        let mut messages = vec![
+            Message::User { content: "create an event".into() },
+            Message::Assistant {
+                content: None,
+                tool_calls: vec![call],
+                model_id: Some("test/model".into()),
+                generated_at: Some(Utc::now()),
+            },
+        ];
+        if !unresolved {
+            messages.push(Message::Tool {
+                tool_call_id: "call-1".into(),
+                name: "calendar.create_event".into(),
+                content: "event-123".into(),
+                is_error: false,
+                provider_metadata: None,
+            });
+        }
+        RuntimeCheckpoint {
+            run_id,
+            revision: 7,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: json!({"messages": messages, "iteration": iteration}),
+            created_at: Utc::now(),
+        }
+    }
+
+    fn agent() -> Agent {
+        Agent {
+            id: "assistant".into(),
+            capabilities: Vec::new(),
+            system_prompt: None,
+            tool_names: vec!["calendar.create_event".into()],
+            max_iterations: 5,
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_continues_after_checkpoint_without_duplicating_input_or_tools() {
+        let model = Arc::new(CapturingModel {
+            request: Mutex::new(None),
+            calls: AtomicUsize::new(0),
+        });
+        let runtime = AgentRuntime::new(
+            model.clone(),
+            Arc::new(ToolRegistry::new()),
+            Arc::new(AllowListPolicy::new(Vec::<String>::new())),
+        );
+        let run_id = Uuid::new_v4();
+
+        let result = runtime
+            .resume(
+                checkpoint(run_id, 2, false),
+                &agent(),
+                ToolContext::default(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.run_id, run_id);
+        assert_eq!(result.status, super::RunStatus::Completed);
+        assert_eq!(result.iterations, 3);
+        assert_eq!(result.messages.len(), 4);
+        assert_eq!(model.calls.load(Ordering::SeqCst), 1);
+
+        let request = model.request.lock().unwrap();
+        let request = request.as_ref().unwrap();
+        assert_eq!(request.messages.len(), 3);
+        assert!(matches!(
+            request.messages.last(),
+            Some(Message::Tool { tool_call_id, content, .. })
+                if tool_call_id == "call-1" && content == "event-123"
+        ));
+    }
+
+    #[tokio::test]
+    async fn resume_rejects_unresolved_tool_calls_before_invoking_model() {
+        let model = Arc::new(CapturingModel {
+            request: Mutex::new(None),
+            calls: AtomicUsize::new(0),
+        });
+        let runtime = AgentRuntime::new(
+            model.clone(),
+            Arc::new(ToolRegistry::new()),
+            Arc::new(AllowListPolicy::new(Vec::<String>::new())),
+        );
+        let run_id = Uuid::new_v4();
+
+        let failure = runtime
+            .resume(
+                checkpoint(run_id, 2, true),
+                &agent(),
+                ToolContext::default(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(failure.run_id, run_id);
+        assert!(failure.error.to_string().contains("requires intervention"));
+        assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+    }
+}
