@@ -369,7 +369,6 @@ mod artifact_tests {
     };
     use async_trait::async_trait;
     use std::sync::Arc;
-    use uuid::Uuid;
 
     struct ResolveArtifact;
 
@@ -390,7 +389,7 @@ mod artifact_tests {
         let access = agent_runtime::ArtifactAccessContext {
             principal_id: "user-1".into(),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(Uuid::from_u128(1)),
+            run_id: None,
         };
         let descriptor = store
             .create(
@@ -404,7 +403,7 @@ mod artifact_tests {
                     },
                     provenance: ArtifactProvenance {
                         source: "test".into(),
-                        run_id: Some(Uuid::from_u128(1)),
+                        run_id: None,
                         parents: Vec::new(),
                     },
                     validation: ArtifactValidation::Validated,
@@ -428,7 +427,7 @@ mod artifact_tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(Uuid::from_u128(2)),
+            run_id: None,
             ..ToolContext::default()
         };
         let result = registry
