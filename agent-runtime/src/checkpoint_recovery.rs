@@ -256,17 +256,17 @@ mod tests {
 
     #[test]
     fn inconsistent_tool_history_is_rejected() {
-        let checkpoint = checkpoint(vec![result("missing", "unknown.tool")]);
+        let unknown_result_checkpoint = checkpoint(vec![result("missing", "unknown.tool")]);
         assert!(matches!(
-            inspect_checkpoint(&checkpoint),
+            inspect_checkpoint(&unknown_result_checkpoint),
             Err(CheckpointRecoveryError::UnknownToolResult(id)) if id == "missing"
         ));
-        let checkpoint = checkpoint(vec![
+        let mismatched_name_checkpoint = checkpoint(vec![
             assistant(vec![call("call-1", "tool.one")]),
             result("call-1", "tool.two"),
         ]);
         assert!(matches!(
-            inspect_checkpoint(&checkpoint),
+            inspect_checkpoint(&mismatched_name_checkpoint),
             Err(CheckpointRecoveryError::ToolNameMismatch(id)) if id == "call-1"
         ));
     }
