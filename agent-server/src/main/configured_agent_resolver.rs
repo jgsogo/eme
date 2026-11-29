@@ -9,7 +9,8 @@ use agent_models::{
 use agent_runtime::{
     Agent, AgentModel, AgentRegistry, AgentRuntime, AllowListPolicy, CancellationToken,
     ModelAdapter, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink,
-    RoutedModelTurn, Tool, ToolContext, ToolDefinition, ToolDispatcher, ToolError, ToolRegistry,
+    InMemoryArtifactStore, RoutedModelTurn, Tool, ToolContext, ToolDefinition, ToolDispatcher,
+    ToolError, ToolRegistry,
 };
 use agent_service::{AgentRuntimeResolver, ResolvedAgent};
 use agent_storage::FamilyStore;
@@ -71,7 +72,11 @@ impl ConfiguredAgentResolver {
         model_registry.apply_overrides(model_catalog_overrides);
         let models = Arc::new(model_registry);
 
-        let mut tools = ToolRegistry::new();
+        // One process-wide store is shared by all agents and delegated runs.
+        // It is intentionally in-memory for this first integration step; durable
+        // artifact persistence will be introduced separately through agent-storage.
+        let artifact_store = Arc::new(InMemoryArtifactStore::new());
+        let mut tools = ToolRegistry::new().with_artifact_store(artifact_store);
         let books = BookStore::open(data_dir.join("books.sqlite")).context("opening personal book collection")?;
         books_tool::register_tools(&mut tools, books.clone()).context("registering book collection tools")?;
         alexa_tool::register_tools(&mut tools).context("registering Alexa tools")?;
