@@ -128,11 +128,11 @@ The first implementation establishes the domain model and storage contract in `a
 - `InMemoryArtifactStore` provides a process-local implementation for deterministic tests and early integration.
 - `agent-storage` provides `SqliteArtifactStore`, which stores payloads and descriptors separately and enforces the same owner/scope/reference checks on every read. The server opens `artifacts.sqlite` in its data directory and shares one store across configured agents and delegated runs. The adapter supports explicit expiry, expiry pruning, and owner/scope deletion; no automatic TTL is configured by default.
 
-The remaining operational boundary is that one-shot runs without a persisted conversation can only expose in-memory structured outputs; they do not have a durable transcript from which to reconstruct references after a restart. No implicit artifact TTL is configured; hosts must choose a retention policy.
+No implicit artifact TTL is configured; hosts must choose a retention policy. Artifacts created by a run remain available through the run-artifact API after a process restart for as long as their explicit expiry policy permits, even if a temporary conversation has been deleted.
 
 - `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
 - The runtime includes authorized, bounded artifact descriptors in model context.
-- Completed `RunResult` values also expose up to 16 resolved artifact payloads as structured outputs for trusted host-side consumers. Only references found in successful tool messages are considered, each payload is re-resolved through the run's trusted artifact capability, and only artifacts marked `Validated` are included. These payloads are not added to model context; stopped or max-iteration results do not expose them in this first iteration.
+- Run artifact outputs are available independently of conversation transcript persistence. Conversation-scoped artifacts are reconstructed from successful tool messages in the authenticated transcript; artifacts created by the run are queried directly from SQLite using the authenticated owner and trusted provenance run ID, including conversation-scoped artifacts from temporary one-shot conversations. This also covers one-shot runs whose temporary conversation has been deleted and runs that stop, fail, time out, or reach the iteration limit. Only artifacts marked `Validated` are returned, and outputs are never added to model context.
 - `common.datetime.parse_datetime` now returns only a `temporal.resolved_datetime` artifact descriptor; resolved values are no longer duplicated in the tool message.
 - `google.create_event` requires start/end artifact references. `google.update_event` accepts an artifact-reference pair when changing event times. Literal timestamp compatibility paths have been removed.
 - Google Calendar create/update operations store the provider-confirmed event as a `google.calendar_event` artifact. Artifact persistence remains best-effort after the external write so a storage failure does not turn a successful write into a retryable tool failure.
@@ -140,11 +140,33 @@ The remaining operational boundary is that one-shot runs without a persisted con
 - No implicit retention period is configured: producers or trusted host code must set `expires_at` when creating artifacts. The server periodically removes artifacts whose explicit expiry has passed. The storage adapter also exposes exact owner/scope deletion and owner-wide deletion. Conversation deletion invokes exact conversation-scope cleanup and reports failures for retry. The current server has no account-deletion workflow; when one is introduced, it must call `SqliteArtifactStore::delete_owner` with the persistent internal owner ID before the identity is discarded. This operation is idempotent and must never accept an owner ID from model input.
 - Artifact lifecycle operations emit structured, payload-safe audit events for creation, resolution, denial, expiry and deletion.
 - Completed run outputs are available through an ownership-checked API. If the in-memory output cache is unavailable after restart, the server reconstructs references from the authenticated conversation transcript and re-resolves them against SQLite using the trusted owner and scope.
-- The API returns deterministic renderings for validated temporal and Google Calendar artifacts. The web console displays these as a separate `Verified details` section and never rewrites model-generated assistant prose.
+- The API returns deterministic renderings for validated artifacts. A tool may opt in for any artifact type by including a `_presentation` object in its payload with a short `title` and up to eight labelled dot-path `fields`. The renderer accepts only bounded scalar values (strings, numbers, booleans); it does not render nested objects or arrays. The built-in temporal and Google Calendar renderers remain as backwards-compatible fallbacks. The web console displays rendered facts in the separate `Artifacts` section and never rewrites model-generated assistant prose.
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are explicit and host-controlled, with conversation deletion cleanup and payload-safe lifecycle audit signals.
 
 The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. The Google Calendar integration is an initial end-to-end example: temporal artifacts provide exact event times, and calendar write results are retained as typed artifacts for later authorized use.
+
+
+### Declaring authoritative presentation
+
+Artifact producers can expose selected, deterministic facts without adding a server-side renderer for every new type. The optional `_presentation` payload member is a display hint interpreted only after the artifact has passed the trusted `Validated` check:
+
+```json
+{
+  "title": "Research summary",
+  "document_count": 3,
+  "status": "complete",
+  "_presentation": {
+    "title": "Research summary",
+    "fields": [
+      { "label": "Status", "path": "status" },
+      { "label": "Documents", "path": "document_count" }
+    ]
+  }
+}
+```
+
+The API renderer resolves dot-separated object paths and renders only scalar strings, numbers, and booleans. It limits the title and labels, field count, and string length. Missing or unsupported values are omitted. An artifact must still be validated by trusted code; presentation metadata does not grant trust or authorization. The model cannot mark an artifact as validated merely by supplying this member.
 
 
 ### Expiry and cleanup operations
