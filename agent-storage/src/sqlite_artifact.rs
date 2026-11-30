@@ -95,7 +95,7 @@ impl SqliteArtifactStore {
     /// Load artifacts created in one run, including one-shot runs without a
     /// persisted conversation transcript. The access context must be supplied
     /// by the trusted host and must identify the principal and run.
-    pub async fn list_run_scoped(
+    pub async fn list_created_by_run(
         &self,
         access: &ArtifactAccessContext,
     ) -> Result<Vec<Artifact>, ArtifactError> {
@@ -109,7 +109,7 @@ impl SqliteArtifactStore {
         let mut statement = connection
             .prepare(
                 "SELECT artifact_json, expires_at FROM artifacts
-                 WHERE owner_id = ?1 AND scope_kind = 'run' AND scope_id = ?2
+                 WHERE owner_id = ?1
                  ORDER BY created_at ASC",
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -131,15 +131,15 @@ impl SqliteArtifactStore {
             }
             let artifact: Artifact =
                 serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
-            // Re-check the decoded scope rather than trusting SQL columns alone.
-            let (kind, id) = scope_parts(&artifact.metadata.scope);
-            if artifact.metadata.owner_id != access.principal_id
-                || kind != "run"
-                || id != run_id.to_string()
-            {
+            // The run ID comes from trusted provenance, never model input.
+            // This intentionally includes conversation-scoped artifacts created
+            // by a temporary one-shot conversation that has since been deleted.
+            if artifact.metadata.owner_id != access.principal_id {
                 return Err(ArtifactError::AccessDenied);
             }
-            if artifact.metadata.validation == agent_runtime::ArtifactValidation::Validated {
+            if artifact.metadata.provenance.run_id == Some(run_id)
+                && artifact.metadata.validation == agent_runtime::ArtifactValidation::Validated
+            {
                 artifacts.push(artifact);
             }
             if artifacts.len() == 16 {

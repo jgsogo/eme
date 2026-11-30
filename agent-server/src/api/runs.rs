@@ -572,8 +572,8 @@ async fn get_run_artifacts(
     }
 
     // Conversation-scoped outputs are reconstructed from the transcript.
-    // Run-scoped outputs are loaded directly from SQLite, so one-shot runs and
-    // runs that stopped before transcript persistence remain inspectable.
+    // Artifacts created by this run are loaded directly from SQLite using trusted
+    // provenance, including conversation-scoped outputs from deleted one-shot conversations.
     let mut artifact_outputs = durable_artifacts_for_run(
         &run,
         &request,
@@ -597,7 +597,7 @@ async fn get_run_artifacts(
                         conversation_id: None,
                         run_id: Some(run_id.as_uuid()),
                     };
-                    match artifacts.list_run_scoped(&access).await {
+                    match artifacts.list_created_by_run(&access).await {
                         Ok(run_artifacts) => artifact_outputs.extend(run_artifacts),
                         Err(error) => {
                             tracing::warn!(%run_id, %error, "could not load durable run-scoped artifacts")
