@@ -574,6 +574,18 @@ async function archiveConversation(id){
 async function deleteConversation(id){const conversation=state.conversations.find(c=>c.id===id);if(!conversation)return;const title=conversation.title||"New conversation";if(!window.confirm('Permanently delete "'+title+'"? This cannot be undone.'))return;try{await api("/conversations/"+encodeURIComponent(id),{method:"DELETE"});state.conversations=state.conversations.filter(c=>c.id!==id);if(state.selected===id)clearSelectedConversation();else renderConversations();setStatus("Conversation deleted","ok")}catch(e){setStatus(e.message,"error")}}
 async function sendMessage(){const input=$("prompt").value.trim();if(!input||!state.selected||state.runId)return;const id=state.selected,previousMessageCount=state.messageCount,previousMessages=[...state.messages];state.retry=null;$("prompt").value="";state.messages=[...state.messages,{user:{content:input}}];renderMessages(state.messages,{label:"Sending…",cancelEnabled:false});setComposerEnabled(false);setStatus("Queued…");try{const result=await api("/conversations/"+encodeURIComponent(id)+"/runs",{method:"POST",body:JSON.stringify({input})});state.activeRuns[id]={run_id:result.run_id,conversation_id:id,input,status:result.status};await loadConversations();if(state.selected!==id)return;state.runId=result.run_id;renderMessages(state.messages,{label:"Thinking…",cancelEnabled:true});setStatus("Running · "+result.run_id.slice(0,8));connectRunStream(id,result.run_id,previousMessageCount,input)}catch(e){if(state.selected===id){state.messages=previousMessages;renderMessages(state.messages);setStatus(e.message,"error");setComposerEnabled(true);$("prompt").value=input}}}
 async function retryMessage(){const retry=state.retry;if(!retry||!state.selected||state.runId)return;const id=state.selected,previousMessageCount=state.messageCount;state.retry=null;renderMessages(state.messages,{label:"Retrying…",cancelEnabled:false});setComposerEnabled(false);setStatus("Retrying…");try{const result=await api("/conversations/"+encodeURIComponent(id)+"/runs",{method:"POST",body:JSON.stringify({input:retry.input,retry:true})});state.activeRuns[id]={run_id:result.run_id,conversation_id:id,input:retry.input,status:result.status};await loadConversations();if(state.selected!==id)return;state.runId=result.run_id;renderMessages(state.messages,{label:"Thinking…",cancelEnabled:true});setStatus("Running · "+result.run_id.slice(0,8));connectRunStream(id,result.run_id,previousMessageCount,retry.input)}catch(error){if(state.selected===id){state.retry=retry;renderMessages(state.messages,null,state.retry);setStatus(error.message,"error");setComposerEnabled(true)}}}
+async function renderAuthoritativeArtifacts(conversationId,runId){
+ try{
+  const result=await api("/runs/"+encodeURIComponent(runId)+"/artifacts");
+  if(state.selected!==conversationId||!Array.isArray(result?.rendered)||!result.rendered.length)return;
+  const container=$("messages");if(!container)return;
+  container.querySelector(".artifact-authoritative-details")?.remove();
+  const section=document.createElement("section");section.className="artifact-authoritative-details";
+  const heading=document.createElement("strong");heading.textContent="Verified details";section.append(heading);
+  for(const detail of result.rendered){const item=document.createElement("p");item.textContent=detail;section.append(item)}
+  container.append(section);container.scrollTop=container.scrollHeight;
+ }catch(error){console.warn("Could not load authoritative artifact details",error)}
+}
 function closeRunStream(){
  if(state.eventSource){state.eventSource.close();state.eventSource=null}
 }
@@ -619,6 +631,7 @@ function connectRunStream(conversationId,runId,previousMessageCount,input){
      }
     }
     renderMessages(state.messages,null,state.retry);setComposerEnabled(true);
+    if(run.status==="completed")await renderAuthoritativeArtifacts(conversationId,runId);
     const responseRecovered=typeof run.response==="string"&&!!run.response.trim()&&!((conversation.messages||[]).some(message=>{const part=messageParts(message);return part?.kind==="assistant"&&part.value.content===run.response}));
     setStatus(responseRecovered?"Response recovered from run record; conversation history could not be saved":run.status==="completed"?"Completed":run.error||run.status,responseRecovered||run.status!=="completed"?"error":"ok");
    }
