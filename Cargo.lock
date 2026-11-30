@@ -338,6 +338,7 @@ dependencies = [
  "agent-artifacts",
  "agent-metering",
  "agent-models",
+ "agent-runtime",
  "async-trait",
  "chrono",
  "ring",
