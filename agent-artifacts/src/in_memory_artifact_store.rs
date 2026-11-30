@@ -7,7 +7,6 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::Utc;
-use serde_json::Value;
 
 use super::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,

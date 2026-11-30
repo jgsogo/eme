@@ -1,6 +1,7 @@
 //! Origin and parent relationships for an artifact value.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::ArtifactRef;
 
