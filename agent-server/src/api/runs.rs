@@ -17,13 +17,17 @@ use actix_web::{
     post,
     web::{self, Bytes, Data, Json, Path},
 };
-use agent_runtime::ToolContext;
+use agent_runtime::{
+    Artifact, ArtifactAccessContext, ArtifactId, ArtifactRef, ArtifactStore, ArtifactValidation,
+    Message, ToolContext,
+};
 use agent_service::Run;
 use agent_service::{
     CancelRunError, CancelRunOutcome, RunId, RunManager, RunStatus, SubmitRunError,
 };
 use agent_storage::{
-    ConversationId, FileUserIdentityStore, SqliteConversationStore, UserIdentityStore,
+    ConversationId, FileUserIdentityStore, SqliteArtifactStore, SqliteConversationStore,
+    UserIdentityStore,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -460,11 +464,93 @@ async fn get_run(
     }
 }
 
+async fn durable_artifacts_for_run(
+    run: &Run,
+    request: &HttpRequest,
+    auth: Option<&crate::auth::TelegramAuth>,
+    conversations: Option<&SqliteConversationStore>,
+    identities: Option<&FileUserIdentityStore>,
+    artifacts: Option<&SqliteArtifactStore>,
+) -> Vec<Artifact> {
+    let (Some(conversation_id), Some(auth), Some(conversations), Some(identities), Some(artifacts)) = (
+        run.conversation_id,
+        auth,
+        conversations,
+        identities,
+        artifacts,
+    ) else {
+        return Vec::new();
+    };
+    let Some(owner) = auth.owner_for_request(request) else {
+        return Vec::new();
+    };
+    let Some(subject) = owner
+        .strip_prefix("telegram:")
+        .filter(|value| !value.is_empty())
+    else {
+        return Vec::new();
+    };
+    let Ok(Some(identity)) = identities.find_identity("telegram", subject) else {
+        return Vec::new();
+    };
+    let Ok(conversation_id) = ConversationId::from_str(&conversation_id.to_string()) else {
+        return Vec::new();
+    };
+    let Ok(conversation) = conversations.get(conversation_id) else {
+        return Vec::new();
+    };
+    if conversation.owner != owner {
+        return Vec::new();
+    }
+
+    let access = ArtifactAccessContext {
+        principal_id: identity.user_id.to_string(),
+        conversation_id: Some(conversation_id.to_string()),
+        run_id: Some(run.id.as_uuid()),
+    };
+    let mut seen = HashSet::<ArtifactId>::new();
+    let mut resolved = Vec::new();
+    for message in &conversation.messages {
+        let Message::Tool {
+            content,
+            is_error: false,
+            ..
+        } = message
+        else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(content) else {
+            continue;
+        };
+        let Some(reference_value) = value
+            .get("artifact")
+            .and_then(|artifact| artifact.get("reference"))
+        else {
+            continue;
+        };
+        let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value.clone()) else {
+            continue;
+        };
+        if !seen.insert(reference.id) || resolved.len() >= 16 {
+            continue;
+        }
+        match artifacts.get(&access, &reference).await {
+            Ok(artifact) if artifact.metadata.validation == ArtifactValidation::Validated => {
+                resolved.push(artifact);
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
+    resolved
+}
+
 #[get("/{run_id}/artifacts")]
 async fn get_run_artifacts(
     request: HttpRequest,
     auth: Option<Data<crate::auth::TelegramAuth>>,
     store: Option<Data<Arc<SqliteConversationStore>>>,
+    identities: Option<Data<Arc<FileUserIdentityStore>>>,
+    artifacts: Option<Data<Arc<SqliteArtifactStore>>>,
     manager: Data<RunManager>,
     run_id: Path<String>,
 ) -> impl Responder {
@@ -491,14 +577,25 @@ async fn get_run_artifacts(
 
     // Artifacts are transient service outputs. A completed run recovered from
     // durable storage after a restart legitimately has no in-memory payloads.
-    let artifacts = manager.artifacts(run_id).await.unwrap_or_default();
-    let rendered = artifacts
+    let mut artifact_outputs = manager.artifacts(run_id).await.unwrap_or_default();
+    if artifact_outputs.is_empty() {
+        artifact_outputs = durable_artifacts_for_run(
+            &run,
+            &request,
+            auth.as_deref().map(|value| &**value),
+            store.as_ref().map(|value| value.get_ref().as_ref()),
+            identities.as_ref().map(|value| value.get_ref().as_ref()),
+            artifacts.as_ref().map(|value| value.get_ref().as_ref()),
+        )
+        .await;
+    }
+    let rendered = artifact_outputs
         .iter()
         .filter_map(super::artifact_rendering::render)
         .collect::<Vec<_>>();
     HttpResponse::Ok().json(serde_json::json!({
         "run_id": run_id.to_string(),
-        "artifacts": artifacts,
+        "artifacts": artifact_outputs,
         "rendered": rendered,
     }))
 }

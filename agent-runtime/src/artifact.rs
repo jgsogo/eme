@@ -189,9 +189,7 @@ fn bounded_value(value: &Value, depth: usize, budget: &mut usize) -> Value {
         Value::Array(values) => {
             let mut result = Vec::new();
             for value in values.iter().take(MAX_INSPECTION_ITEMS) {
-                if *budget == 0 {
-                    break;
-                }
+                if *budget == 0 { break; }
                 result.push(bounded_value(value, depth + 1, budget));
             }
             if values.len() > result.len() || *budget == 0 {
