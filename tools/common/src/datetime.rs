@@ -149,11 +149,14 @@ impl Tool for ParseDateTime {
                 scope,
                 provenance: ArtifactProvenance {
                     source: "common.datetime.parse_datetime".into(),
-                    run_id: context.run_id,
+                    run_id: Some(run_id),
                     parents: Vec::new(),
                 },
                 validation: ArtifactValidation::Validated,
-                expires_at: None,
+                // Parsed values are workflow intermediates, not durable conversation
+                // state. Run scope prevents reuse by later runs; expiry also bounds
+                // their physical retention in the durable store.
+                expires_at: Some(Utc::now() + chrono::Duration::hours(24)),
                 value: json!({
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
