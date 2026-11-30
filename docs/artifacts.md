@@ -140,8 +140,30 @@ The remaining operational boundary is that one-shot runs without a persisted con
 - No implicit retention period is configured. The storage adapter exposes trusted expiry pruning, exact owner/scope deletion, and owner-wide deletion for account lifecycle cleanup. The server wires conversation-scoped deletion to conversation deletion; cleanup is retryable if artifact deletion fails. Account-wide deletion can call `SqliteArtifactStore::delete_owner` using the persistent owner identity resolved by the host.
 - Artifact lifecycle operations emit structured, payload-safe audit events for creation, resolution, denial, expiry and deletion.
 - Completed run outputs are available through an ownership-checked API. If the in-memory output cache is unavailable after restart, the server reconstructs references from the authenticated conversation transcript and re-resolves them against SQLite using the trusted owner and scope.
-- The API returns deterministic renderings for validated temporal and Google Calendar artifacts. The web console displays these as a separate `Verified details` section and never rewrites model-generated assistant prose.
+- The API returns deterministic renderings for validated artifacts. A tool may opt in for any artifact type by including a `_presentation` object in its payload with a short `title` and up to eight labelled dot-path `fields`. The renderer accepts only bounded scalar values (strings, numbers, booleans); it does not render nested objects or arrays. The built-in temporal and Google Calendar renderers remain as backwards-compatible fallbacks. The web console displays rendered facts in the separate `Artifacts` section and never rewrites model-generated assistant prose.
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are explicit and host-controlled, with conversation deletion cleanup and payload-safe lifecycle audit signals.
 
 The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. The Google Calendar integration is an initial end-to-end example: temporal artifacts provide exact event times, and calendar write results are retained as typed artifacts for later authorized use.
+
+
+### Declaring authoritative presentation
+
+Artifact producers can expose selected, deterministic facts without adding a server-side renderer for every new type. The optional `_presentation` payload member is a display hint interpreted only after the artifact has passed the trusted `Validated` check:
+
+```json
+{
+  "title": "Research summary",
+  "document_count": 3,
+  "status": "complete",
+  "_presentation": {
+    "title": "Research summary",
+    "fields": [
+      { "label": "Status", "path": "status" },
+      { "label": "Documents", "path": "document_count" }
+    ]
+  }
+}
+```
+
+The API renderer resolves dot-separated object paths and renders only scalar strings, numbers, and booleans. It limits the title and labels, field count, and string length. Missing or unsupported values are omitted. An artifact must still be validated by trusted code; presentation metadata does not grant trust or authorization. The model cannot mark an artifact as validated merely by supplying this member.
