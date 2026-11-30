@@ -421,8 +421,11 @@ mod tests {
 #[cfg(test)]
 mod artifact_tests {
     use super::*;
-    use agent_artifacts::{ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
-    use agent_runtime::{ToolDefinition, ToolDispatcher, ToolRegistry};
+    use agent_runtime::{
+        ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+        ArtifactValidation, InMemoryArtifactStore, NewArtifact, ToolDefinition, ToolDispatcher,
+        ToolRegistry,
+    };
     use async_trait::async_trait;
     use std::sync::Arc;
 
@@ -518,7 +521,7 @@ mod artifact_tests {
     #[tokio::test]
     async fn resolves_datetime_artifact_through_registry_scoped_access() {
         let store = Arc::new(InMemoryArtifactStore::new());
-        let access = agent_runtime::ArtifactAccessContext {
+        let access = agent_artifacts::ArtifactAccessContext {
             principal_id: "user-1".into(),
             conversation_id: Some("conversation-1".into()),
             run_id: None,
