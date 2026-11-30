@@ -5,6 +5,7 @@ edition = "2024"
 description = "Generic, environment-independent tools for AI agents."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-config = { path = "../../agent-config" }
 agent-runtime = { path = "../../agent-runtime" }
 async-trait = { workspace = true }

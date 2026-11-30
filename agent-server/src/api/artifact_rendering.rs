@@ -117,7 +117,7 @@ fn render_event_time(value: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_runtime::{
+    use agent_artifacts::{
         ArtifactId, ArtifactMetadata, ArtifactProvenance, ArtifactScope, ArtifactValidation,
     };
     use chrono::Utc;

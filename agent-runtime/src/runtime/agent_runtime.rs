@@ -1289,10 +1289,8 @@ mod family_context_tests {
     }
     #[tokio::test]
     async fn model_context_includes_only_authorized_artifact_descriptors() {
-        use crate::{
-            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
-            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, Message, NewArtifact,
-        };
+        use crate::ArtifactAccess;
+        use agent_artifacts::{ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
         use serde_json::json;
 
         let store = Arc::new(InMemoryArtifactStore::new());
@@ -1355,10 +1353,8 @@ mod family_context_tests {
 
     #[tokio::test]
     async fn completed_run_exposes_only_authorized_successful_tool_artifacts() {
-        use crate::{
-            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
-            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact,
-        };
+        use crate::ArtifactAccess;
+        use agent_artifacts::{ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
         use serde_json::json;
 
         let store = Arc::new(InMemoryArtifactStore::new());

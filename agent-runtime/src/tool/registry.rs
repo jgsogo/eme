@@ -299,10 +299,7 @@ mod registration_tests {
 
     #[tokio::test]
     async fn exposes_bounded_artifact_inspection_as_a_builtin_tool() {
-        use crate::{
-            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
-            InMemoryArtifactStore, NewArtifact,
-        };
+        use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
         let store = Arc::new(InMemoryArtifactStore::new());
         let access = ArtifactAccessContext {
             principal_id: "user-42".into(),
@@ -454,10 +451,7 @@ mod registration_tests {
 
     #[tokio::test]
     async fn injects_scoped_artifact_access_into_tools() {
-        use crate::{
-            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
-            InMemoryArtifactStore, NewArtifact,
-        };
+        use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
 
         let store = Arc::new(InMemoryArtifactStore::new());
         let access = crate::ArtifactAccessContext {

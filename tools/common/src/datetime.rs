@@ -218,7 +218,8 @@ mod tests {
 
     #[tokio::test]
     async fn parsed_datetime_returns_a_scoped_artifact_reference() {
-        use agent_runtime::{InMemoryArtifactStore, ToolDispatcher, ToolRegistry};
+        use agent_artifacts::InMemoryArtifactStore;
+        use agent_runtime::{ToolDispatcher, ToolRegistry};
         use std::sync::Arc;
 
         let mut registry =

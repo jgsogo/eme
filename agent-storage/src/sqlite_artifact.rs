@@ -458,7 +458,7 @@ impl ArtifactStore for SqliteArtifactStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_runtime::{ArtifactProvenance, ArtifactValidation};
+    use agent_artifacts::{ArtifactProvenance, ArtifactValidation};
     use serde_json::json;
     use uuid::Uuid;
 

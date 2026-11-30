@@ -1,6 +1,7 @@
 //! Coordinates run admission, bounded execution, cancellation, and durable history.
 
 use agent_metering::{ModelPricing, UsageRecord};
+use agent_artifacts::Artifact;
 
 use super::{
     CancelRunError, CancelRunOutcome, ExecutionOutcome, ExecutionReport, ManagedRun, RunExecutor,
@@ -8,7 +9,7 @@ use super::{
 };
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
-    Artifact, CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink,
+    CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink,
     Message, RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
     inspect_checkpoint,
 };

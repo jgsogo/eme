@@ -7,7 +7,7 @@ description = "Persistence contracts and storage backends for agent execution da
 [dependencies]
 async-trait = { workspace = true }
 tokio = { workspace = true }
-agent-runtime = { path = "../agent-runtime" }
+agent-artifacts = { path = "../agent-artifacts" }
 agent-models = { path = "../agent-models" }
 agent-metering = { path = "../agent-metering" }
 chrono = { workspace = true, features = ["serde"] }
