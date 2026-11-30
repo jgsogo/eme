@@ -14,4 +14,3 @@ pub struct ArtifactProvenance {
     #[serde(default)]
     pub parents: Vec<ArtifactRef>,
 }
-

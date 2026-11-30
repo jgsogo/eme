@@ -16,8 +16,8 @@ use super::{
 };
 use crate::evaluation::find_hallucinated_tool_invocations;
 use crate::{
-    Agent, AgentModel, ArtifactAccess, Authorization, ErrorCategory, FixedModelRouter, Message, ModelError,
-    ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
+    Agent, AgentModel, ArtifactAccess, Authorization, ErrorCategory, FixedModelRouter, Message,
+    ModelError, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
 use tokio::sync::mpsc;
@@ -1291,7 +1291,10 @@ mod family_context_tests {
     #[tokio::test]
     async fn model_context_includes_only_authorized_artifact_descriptors() {
         use crate::ArtifactAccess;
-        use agent_artifacts::{ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
+        use agent_artifacts::{
+            ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+            ArtifactValidation, InMemoryArtifactStore, NewArtifact,
+        };
         use serde_json::json;
 
         let store = Arc::new(InMemoryArtifactStore::new());

@@ -21,4 +21,3 @@ pub struct ArtifactMetadata {
     #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
 }
-

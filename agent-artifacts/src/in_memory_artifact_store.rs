@@ -211,7 +211,6 @@ impl ArtifactStore for InMemoryArtifactStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,9 +246,15 @@ mod tests {
     async fn creates_and_resolves_an_immutable_artifact() {
         let store = InMemoryArtifactStore::new();
         let access = access();
-        let descriptor = store.create(&access, new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(1),
-        })).await.unwrap();
+        let descriptor = store
+            .create(
+                &access,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
         assert_eq!(descriptor.reference.type_id, "temporal.resolved_datetime");
         let resolved = store.get(&access, &descriptor.reference).await.unwrap();
         assert_eq!(resolved.value["datetime"], "2026-12-02T09:30:00+01:00");
@@ -261,22 +266,35 @@ mod tests {
         let store = InMemoryArtifactStore::new().with_max_payload_bytes(8);
         let artifact = NewArtifact {
             value: serde_json::json!({"value": "payload larger than eight bytes"}),
-            ..new_artifact(ArtifactScope::Conversation { conversation_id: "conversation-1".into() })
+            ..new_artifact(ArtifactScope::Conversation {
+                conversation_id: "conversation-1".into(),
+            })
         };
-        assert!(matches!(store.create(&access(), artifact).await,
-            Err(ArtifactError::PayloadTooLarge { max_bytes: 8, .. })));
+        assert!(matches!(
+            store.create(&access(), artifact).await,
+            Err(ArtifactError::PayloadTooLarge { max_bytes: 8, .. })
+        ));
     }
 
     #[tokio::test]
     async fn artifact_id_does_not_grant_cross_user_access() {
         let store = InMemoryArtifactStore::new();
         let owner = access();
-        let descriptor = store.create(&owner, new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(1),
-        })).await.unwrap();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
         let mut other = owner;
         other.principal_id = "user-2".into();
-        assert_eq!(store.get(&other, &descriptor.reference).await, Err(ArtifactError::AccessDenied));
+        assert_eq!(
+            store.get(&other, &descriptor.reference).await,
+            Err(ArtifactError::AccessDenied)
+        );
     }
 
     #[tokio::test]
@@ -288,16 +306,25 @@ mod tests {
         })).await.unwrap();
         let mut other_run = owner;
         other_run.run_id = Some(Uuid::from_u128(2));
-        assert_eq!(store.get(&other_run, &descriptor.reference).await, Err(ArtifactError::InvalidScope));
+        assert_eq!(
+            store.get(&other_run, &descriptor.reference).await,
+            Err(ArtifactError::InvalidScope)
+        );
     }
 
     #[tokio::test]
     async fn conversation_scoped_artifact_can_be_reused_by_another_run() {
         let store = InMemoryArtifactStore::new();
         let owner = access();
-        let descriptor = store.create(&owner, new_artifact(ArtifactScope::Conversation {
-            conversation_id: "conversation-1".into(),
-        })).await.unwrap();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-1".into(),
+                }),
+            )
+            .await
+            .unwrap();
         let mut next_run = owner;
         next_run.run_id = Some(Uuid::from_u128(2));
         assert!(store.get(&next_run, &descriptor.reference).await.is_ok());
@@ -307,37 +334,70 @@ mod tests {
     async fn rejects_forged_type_and_revision_information() {
         let store = InMemoryArtifactStore::new();
         let access = access();
-        let descriptor = store.create(&access, new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(1),
-        })).await.unwrap();
+        let descriptor = store
+            .create(
+                &access,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
         let mut forged_type = descriptor.reference.clone();
         forged_type.type_id = "calendar.event".into();
-        assert_eq!(store.get(&access, &forged_type).await, Err(ArtifactError::TypeMismatch));
+        assert_eq!(
+            store.get(&access, &forged_type).await,
+            Err(ArtifactError::TypeMismatch)
+        );
         let mut forged_revision = descriptor.reference;
         forged_revision.revision = 2;
-        assert_eq!(store.get(&access, &forged_revision).await, Err(ArtifactError::RevisionMismatch));
+        assert_eq!(
+            store.get(&access, &forged_revision).await,
+            Err(ArtifactError::RevisionMismatch)
+        );
     }
 
     #[tokio::test]
     async fn rejects_invalid_metadata_and_scope_on_creation() {
         let store = InMemoryArtifactStore::new();
         let access = access();
-        let mut invalid = new_artifact(ArtifactScope::Run { run_id: Uuid::from_u128(1) });
+        let mut invalid = new_artifact(ArtifactScope::Run {
+            run_id: Uuid::from_u128(1),
+        });
         invalid.type_id.clear();
-        assert!(matches!(store.create(&access, invalid).await, Err(ArtifactError::InvalidMetadata(_))));
-        assert_eq!(store.create(&access, new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(2),
-        })).await, Err(ArtifactError::InvalidScope));
+        assert!(matches!(
+            store.create(&access, invalid).await,
+            Err(ArtifactError::InvalidMetadata(_))
+        ));
+        assert_eq!(
+            store
+                .create(
+                    &access,
+                    new_artifact(ArtifactScope::Run {
+                        run_id: Uuid::from_u128(2),
+                    })
+                )
+                .await,
+            Err(ArtifactError::InvalidScope)
+        );
     }
 
     #[tokio::test]
     async fn expired_artifacts_cannot_be_resolved_or_described() {
         let store = InMemoryArtifactStore::new();
         let access = access();
-        let mut artifact = new_artifact(ArtifactScope::Conversation { conversation_id: "conversation-1".into() });
+        let mut artifact = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
         artifact.expires_at = Some(Utc::now() - Duration::seconds(1));
         let descriptor = store.create(&access, artifact).await.unwrap();
-        assert_eq!(store.get(&access, &descriptor.reference).await, Err(ArtifactError::Expired));
-        assert_eq!(store.describe(&access, &descriptor.reference).await, Err(ArtifactError::Expired));
+        assert_eq!(
+            store.get(&access, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
+        );
+        assert_eq!(
+            store.describe(&access, &descriptor.reference).await,
+            Err(ArtifactError::Expired)
+        );
     }
 }

@@ -20,4 +20,3 @@ impl std::fmt::Display for ArtifactId {
         self.0.fmt(formatter)
     }
 }
-

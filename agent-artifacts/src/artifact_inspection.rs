@@ -90,7 +90,6 @@ fn bounded_value(value: &Value, depth: usize, budget: &mut usize, nodes: &mut us
     }
 }
 
-
 impl ArtifactInspection {
     /// Build a bounded preview from an artifact already authorized by its store.
     pub fn from_artifact(artifact: &Artifact) -> Self {

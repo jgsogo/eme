@@ -1,8 +1,8 @@
 //! In-memory registration, schema validation, and execution of tool implementations.
 
 use super::{RegisteredTool, Tool, ToolDispatcher, ToolError};
-use agent_artifacts::{ArtifactAccessContext, ArtifactStore};
 use crate::{ArtifactAccess, ToolContext, ToolDefinition};
+use agent_artifacts::{ArtifactAccessContext, ArtifactStore};
 use agent_config::{ConfigError, read_toml};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -300,7 +300,10 @@ mod registration_tests {
 
     #[tokio::test]
     async fn exposes_bounded_artifact_inspection_as_a_builtin_tool() {
-        use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
+        use agent_artifacts::{
+            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
+            InMemoryArtifactStore, NewArtifact,
+        };
         let store = Arc::new(InMemoryArtifactStore::new());
         let access = ArtifactAccessContext {
             principal_id: "user-42".into(),

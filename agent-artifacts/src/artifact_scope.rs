@@ -15,4 +15,3 @@ pub enum ArtifactScope {
     Run { run_id: Uuid },
     Conversation { conversation_id: String },
 }
-

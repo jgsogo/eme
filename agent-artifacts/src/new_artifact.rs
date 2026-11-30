@@ -20,4 +20,3 @@ pub struct NewArtifact {
     pub expires_at: Option<DateTime<Utc>>,
     pub value: Value,
 }
-

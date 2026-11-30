@@ -10,4 +10,3 @@ pub enum ArtifactValidation {
     Validated,
     Invalid,
 }
-

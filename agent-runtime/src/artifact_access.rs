@@ -31,20 +31,27 @@ impl ArtifactAccess {
     }
 
     /// Return a bounded payload preview after re-checking the trusted access context.
-    pub async fn inspect(&self, reference: &ArtifactRef) -> Result<ArtifactInspection, ArtifactError> {
+    pub async fn inspect(
+        &self,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactInspection, ArtifactError> {
         let artifact = self.get(reference).await?;
         Ok(ArtifactInspection::from_artifact(&artifact))
     }
 
     /// Resolve an authorized descriptor without retrieving the artifact payload.
-    pub async fn describe(&self, reference: &ArtifactRef) -> Result<ArtifactDescriptor, ArtifactError> {
+    pub async fn describe(
+        &self,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.describe(&self.context, reference).await
     }
 }
 
 impl std::fmt::Debug for ArtifactAccess {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ArtifactAccess")
+        formatter
+            .debug_struct("ArtifactAccess")
             .field("context", &self.context)
             .finish_non_exhaustive()
     }
@@ -61,7 +68,9 @@ impl Eq for ArtifactAccess {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, InMemoryArtifactStore};
+    use agent_artifacts::{
+        ArtifactProvenance, ArtifactScope, ArtifactValidation, InMemoryArtifactStore,
+    };
     use serde_json::json;
     use uuid::Uuid;
 
@@ -87,8 +96,15 @@ mod tests {
         let inspected = access.inspect(&descriptor.reference).await.unwrap();
         assert_eq!(inspected.preview["title"], "A useful result");
         assert!(serde_json::to_vec(&inspected.preview).unwrap().len() <= 4096 + 128);
-        let denied = ArtifactAccess::new(store, ArtifactAccessContext { principal_id:"other".into(), ..context })
-            .inspect(&descriptor.reference).await;
+        let denied = ArtifactAccess::new(
+            store,
+            ArtifactAccessContext {
+                principal_id: "other".into(),
+                ..context
+            },
+        )
+        .inspect(&descriptor.reference)
+        .await;
         assert_eq!(denied, Err(ArtifactError::AccessDenied));
     }
 }

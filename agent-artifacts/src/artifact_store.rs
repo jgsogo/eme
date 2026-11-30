@@ -2,7 +2,9 @@
 
 use async_trait::async_trait;
 
-use super::{Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactRef, NewArtifact};
+use super::{
+    Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactRef, NewArtifact,
+};
 
 /// Storage contract used by the runtime. Implementations must enforce access
 /// checks on every read; artifact IDs must never be treated as bearer tokens.
@@ -27,4 +29,3 @@ pub trait ArtifactStore: Send + Sync {
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError>;
 }
-

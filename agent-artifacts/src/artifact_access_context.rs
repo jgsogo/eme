@@ -9,4 +9,3 @@ pub struct ArtifactAccessContext {
     pub conversation_id: Option<String>,
     pub run_id: Option<Uuid>,
 }
-

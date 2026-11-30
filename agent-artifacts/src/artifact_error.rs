@@ -31,4 +31,3 @@ pub enum ArtifactError {
     #[error("artifact store lock is unavailable")]
     StoreUnavailable,
 }
-

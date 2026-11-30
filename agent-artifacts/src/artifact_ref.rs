@@ -15,4 +15,3 @@ pub struct ArtifactRef {
     pub schema_version: u32,
     pub revision: u64,
 }
-
