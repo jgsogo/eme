@@ -606,6 +606,7 @@ async fn get_run_artifacts(
     }
     let mut seen = HashSet::new();
     artifact_outputs.retain(|artifact| seen.insert(artifact.id));
+    artifact_outputs.truncate(16);
     for artifact in manager.artifacts(run_id).await.unwrap_or_default() {
         if artifact_outputs.len() >= 16 {
             break;
