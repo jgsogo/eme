@@ -491,7 +491,16 @@ async fn get_run_artifacts(
 
     // Artifacts are transient service outputs. A completed run recovered from
     // durable storage after a restart legitimately has no in-memory payloads.
-    HttpResponse::Ok().json(manager.artifacts(run_id).await.unwrap_or_default())
+    let artifacts = manager.artifacts(run_id).await.unwrap_or_default();
+    let rendered = artifacts
+        .iter()
+        .filter_map(super::artifact_rendering::render)
+        .collect::<Vec<_>>();
+    HttpResponse::Ok().json(serde_json::json!({
+        "run_id": run_id.to_string(),
+        "artifacts": artifacts,
+        "rendered": rendered,
+    }))
 }
 
 #[get("/{run_id}/events")]
