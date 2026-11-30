@@ -9,24 +9,18 @@ use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 /// In-memory registry of executable tools.
-#[derive(Default)]
 pub struct ToolRegistry {
     tools: BTreeMap<String, RegisteredTool>,
-    artifact_store: Option<Arc<dyn ArtifactStore>>,
+    artifact_store: Arc<dyn ArtifactStore>,
 }
 
 impl ToolRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Configures the store used to create scoped artifact access for tool calls.
+    /// Create a registry backed by the host's artifact store.
     ///
-    /// The store is optional so existing hosts and tools retain their current
-    /// behaviour until artifact support is explicitly enabled.
-    pub fn with_artifact_store(mut self, store: Arc<dyn ArtifactStore>) -> Self {
-        self.artifact_store = Some(store);
-        self
+    /// Every registry has artifact storage, including registries used by tests
+    /// and lightweight hosts (which can provide an in-memory implementation).
+    pub fn new(artifact_store: Arc<dyn ArtifactStore>) -> Self {
+        Self { tools: BTreeMap::new(), artifact_store }
     }
 
     /// Load a tool definition from TOML and register it with its implementation.
@@ -94,11 +88,11 @@ impl ToolRegistry {
     /// Returns whether an executable implementation is registered for the given name.
     pub fn contains(&self, name: &str) -> bool {
         self.tools.contains_key(name)
-            || (name == "artifact.inspect" && self.artifact_store.is_some())
+            || name == "artifact.inspect"
     }
 
     pub fn definition(&self, name: &str) -> Option<ToolDefinition> {
-        if name == "artifact.inspect" && self.artifact_store.is_some() {
+        if name == "artifact.inspect" {
             return Some(artifact_inspect_definition());
         }
         self.tools.get(name).map(|tool| tool.definition.clone())
@@ -111,7 +105,7 @@ impl ToolRegistry {
             .values()
             .map(|tool| tool.definition.clone())
             .collect::<Vec<_>>();
-        if self.artifact_store.is_some() {
+        {
             definitions.push(artifact_inspect_definition());
         }
         definitions
@@ -160,10 +154,7 @@ impl ToolDispatcher for ToolRegistry {
         arguments: Value,
     ) -> Result<String, ToolError> {
         if name == "artifact.inspect" {
-            let store = self
-                .artifact_store
-                .as_ref()
-                .ok_or_else(|| ToolError::UnknownTool(name.into()))?;
+            let store = &self.artifact_store;
             let definition = artifact_inspect_definition();
             let validator = jsonschema::validator_for(&definition.parameters)
                 .map_err(|error| ToolError::Execution(error.to_string()))?;
@@ -222,16 +213,15 @@ impl ToolDispatcher for ToolRegistry {
         }
 
         let mut tool_context = context.clone();
-        tool_context.artifacts = self.artifact_store.as_ref().and_then(|store| {
-            let principal_id = tool_context.user_id.clone()?;
-            Some(ArtifactAccess::new(
-                Arc::clone(store),
+        tool_context.artifacts = tool_context.user_id.clone().map(|principal_id| {
+            ArtifactAccess::new(
+                Arc::clone(&self.artifact_store),
                 ArtifactAccessContext {
                     principal_id,
                     conversation_id: tool_context.conversation_id.clone(),
                     run_id: tool_context.run_id,
                 },
-            ))
+            )
         });
 
         tool.implementation.execute(&tool_context, arguments).await
@@ -243,6 +233,7 @@ mod registration_tests {
     use std::{fs, path::PathBuf};
 
     use super::*;
+    use agent_artifacts::InMemoryArtifactStore;
 
     struct TestDirectory(PathBuf);
 
@@ -377,7 +368,7 @@ mod registration_tests {
     #[tokio::test]
     async fn dispatches_authenticated_context_to_tool_implementation() {
         let captured_context = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry
             .register(
                 ToolDefinition {
@@ -489,7 +480,7 @@ mod registration_tests {
             .await
             .unwrap();
 
-        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        let mut registry = ToolRegistry::new(store);
         registry
             .register(
                 ToolDefinition {
@@ -533,7 +524,7 @@ mod registration_tests {
         use agent_artifacts::InMemoryArtifactStore;
 
         let mut registry =
-            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+            ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry
             .register(
                 ToolDefinition {
@@ -575,7 +566,7 @@ additionalProperties = false
         )
         .unwrap();
 
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry.register_from_file(&path, NoopTool).unwrap();
 
         assert!(registry.contains("example"));
@@ -601,7 +592,7 @@ type = "not-a-json-schema-type"
         )
         .unwrap();
 
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         let error = registry.register_from_file(&path, NoopTool).unwrap_err();
 
         assert!(matches!(
@@ -625,7 +616,7 @@ type = "object"
         fs::write(&first, definition).unwrap();
         fs::write(&second, definition).unwrap();
 
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry.register_from_file(&first, NoopTool).unwrap();
         let error = registry.register_from_file(&second, NoopTool).unwrap_err();
 
