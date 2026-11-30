@@ -140,7 +140,12 @@ impl SqliteArtifactStore {
             {
                 return Err(ArtifactError::AccessDenied);
             }
-            artifacts.push(artifact);
+            if artifact.metadata.validation == agent_runtime::ArtifactValidation::Validated {
+                artifacts.push(artifact);
+            }
+            if artifacts.len() == 16 {
+                break;
+            }
         }
         Ok(artifacts)
     }
@@ -479,6 +484,31 @@ mod tests {
             expires_at: None,
             value: json!({"datetime":"2026-12-02T09:30:00+01:00","secret":"payload"}),
         }
+    }
+
+
+    #[tokio::test]
+    async fn lists_only_validated_artifacts_for_the_exact_run() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let run_scope = ArtifactScope::Run {
+            run_id: Uuid::from_u128(1),
+        };
+        let validated = store
+            .create(&owner, new_artifact(run_scope.clone()))
+            .await
+            .unwrap();
+        let mut unverified = new_artifact(run_scope);
+        unverified.validation = ArtifactValidation::Unverified;
+        store.create(&owner, unverified).await.unwrap();
+
+        let listed = store.list_run_scoped(&owner).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].reference(), validated.reference);
+
+        let mut another_run = owner;
+        another_run.run_id = Some(Uuid::from_u128(2));
+        assert!(store.list_run_scoped(&another_run).await.unwrap().is_empty());
     }
 
     #[tokio::test]
