@@ -92,6 +92,59 @@ impl SqliteArtifactStore {
         Ok(deleted)
     }
 
+
+    /// Load artifacts created in one run, including one-shot runs without a
+    /// persisted conversation transcript. The access context must be supplied
+    /// by the trusted host and must identify the principal and run.
+    pub async fn list_run_scoped(
+        &self,
+        access: &ArtifactAccessContext,
+    ) -> Result<Vec<Artifact>, ArtifactError> {
+        let run_id = access.run_id.ok_or(ArtifactError::InvalidScope)?;
+        if access.principal_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "principal_id must not be empty".into(),
+            ));
+        }
+        let connection = self.connection.lock().await;
+        let mut statement = connection
+            .prepare(
+                "SELECT artifact_json, expires_at FROM artifacts
+                 WHERE owner_id = ?1 AND scope_kind = 'run' AND scope_id = ?2
+                 ORDER BY created_at ASC",
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map(params![access.principal_id, run_id.to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let mut artifacts = Vec::new();
+        for row in rows {
+            let (json, expires_at) = row.map_err(|_| ArtifactError::StoreUnavailable)?;
+            if expires_at
+                .as_deref()
+                .map(parse_expiry)
+                .transpose()?
+                .is_some_and(|expires_at| expires_at <= Utc::now())
+            {
+                continue;
+            }
+            let artifact: Artifact =
+                serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
+            // Re-check the decoded scope rather than trusting SQL columns alone.
+            let (kind, id) = scope_parts(&artifact.metadata.scope);
+            if artifact.metadata.owner_id != access.principal_id
+                || kind != "run"
+                || id != run_id.to_string()
+            {
+                return Err(ArtifactError::AccessDenied);
+            }
+            artifacts.push(artifact);
+        }
+        Ok(artifacts)
+    }
+
     /// Open or create an artifact database at the supplied path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
         let connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;

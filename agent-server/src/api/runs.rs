@@ -571,13 +571,9 @@ async fn get_run_artifacts(
         return HttpResponse::NotFound().finish();
     }
 
-    if run.status != RunStatus::Completed {
-        return HttpResponse::Ok().json(Vec::<agent_runtime::Artifact>::new());
-    }
-
-    // Artifacts have conversation scope, so artifacts are shared across
-    // runs in that conversation. Rehydrate all persisted references, then add
-    // any outputs from this run that have not yet reached the conversation log.
+    // Conversation-scoped outputs are reconstructed from the transcript.
+    // Run-scoped outputs are loaded directly from SQLite, so one-shot runs and
+    // runs that stopped before transcript persistence remain inspectable.
     let mut artifact_outputs = durable_artifacts_for_run(
         &run,
         &request,
@@ -587,10 +583,29 @@ async fn get_run_artifacts(
         artifacts.as_ref().map(|value| value.get_ref().as_ref()),
     )
     .await;
-    let mut seen = artifact_outputs
-        .iter()
-        .map(|artifact| artifact.id)
-        .collect::<HashSet<_>>();
+    if let (Some(auth), Some(identities), Some(artifacts)) = (
+        auth.as_deref(),
+        identities.as_deref(),
+        artifacts.as_deref(),
+    ) {
+        if let Some(owner) = auth.owner_for_request(&request) {
+            if let Some(subject) = owner.strip_prefix("telegram:").filter(|value| !value.is_empty()) {
+                if let Ok(Some(identity)) = identities.find_identity("telegram", subject) {
+                    let access = ArtifactAccessContext {
+                        principal_id: identity.user_id.to_string(),
+                        conversation_id: None,
+                        run_id: Some(run_id.as_uuid()),
+                    };
+                    match artifacts.list_run_scoped(&access).await {
+                        Ok(run_artifacts) => artifact_outputs.extend(run_artifacts),
+                        Err(error) => tracing::warn!(%run_id, %error, "could not load durable run-scoped artifacts"),
+                    }
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    artifact_outputs.retain(|artifact| seen.insert(artifact.id));
     for artifact in manager.artifacts(run_id).await.unwrap_or_default() {
         if artifact_outputs.len() >= 16 {
             break;
