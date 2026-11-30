@@ -583,13 +583,14 @@ async fn get_run_artifacts(
         artifacts.as_ref().map(|value| value.get_ref().as_ref()),
     )
     .await;
-    if let (Some(auth), Some(identities), Some(artifacts)) = (
-        auth.as_deref(),
-        identities.as_deref(),
-        artifacts.as_deref(),
-    ) {
+    if let (Some(auth), Some(identities), Some(artifacts)) =
+        (auth.as_deref(), identities.as_deref(), artifacts.as_deref())
+    {
         if let Some(owner) = auth.owner_for_request(&request) {
-            if let Some(subject) = owner.strip_prefix("telegram:").filter(|value| !value.is_empty()) {
+            if let Some(subject) = owner
+                .strip_prefix("telegram:")
+                .filter(|value| !value.is_empty())
+            {
                 if let Ok(Some(identity)) = identities.find_identity("telegram", subject) {
                     let access = ArtifactAccessContext {
                         principal_id: identity.user_id.to_string(),
@@ -598,7 +599,9 @@ async fn get_run_artifacts(
                     };
                     match artifacts.list_run_scoped(&access).await {
                         Ok(run_artifacts) => artifact_outputs.extend(run_artifacts),
-                        Err(error) => tracing::warn!(%run_id, %error, "could not load durable run-scoped artifacts"),
+                        Err(error) => {
+                            tracing::warn!(%run_id, %error, "could not load durable run-scoped artifacts")
+                        }
                     }
                 }
             }

@@ -92,7 +92,6 @@ impl SqliteArtifactStore {
         Ok(deleted)
     }
 
-
     /// Load artifacts created in one run, including one-shot runs without a
     /// persisted conversation transcript. The access context must be supplied
     /// by the trusted host and must identify the principal and run.
@@ -486,7 +485,6 @@ mod tests {
         }
     }
 
-
     #[tokio::test]
     async fn lists_only_validated_artifacts_for_the_exact_run() {
         let store = SqliteArtifactStore::open_in_memory().unwrap();
@@ -508,7 +506,13 @@ mod tests {
 
         let mut another_run = owner;
         another_run.run_id = Some(Uuid::from_u128(2));
-        assert!(store.list_run_scoped(&another_run).await.unwrap().is_empty());
+        assert!(
+            store
+                .list_run_scoped(&another_run)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
