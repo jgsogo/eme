@@ -91,7 +91,6 @@ impl Tool for AddNote {
     }
 }
 
-
 /// Persist a conversation-scoped reference to the Note without copying its body.
 /// Artifact storage is best-effort: a failure must not make a successful note
 /// creation retryable, which could otherwise create duplicate notes.
