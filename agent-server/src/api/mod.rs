@@ -1,6 +1,7 @@
 //! HTTP route modules and API types shared with the server binary.
 
 mod agents;
+mod artifact_rendering;
 mod conversations;
 #[rustfmt::skip]
 mod books;

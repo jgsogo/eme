@@ -93,18 +93,52 @@ impl ToolRegistry {
     /// Returns whether an executable implementation is registered for the given name.
     pub fn contains(&self, name: &str) -> bool {
         self.tools.contains_key(name)
+            || (name == "artifact.inspect" && self.artifact_store.is_some())
     }
 
     pub fn definition(&self, name: &str) -> Option<ToolDefinition> {
+        if name == "artifact.inspect" && self.artifact_store.is_some() {
+            return Some(artifact_inspect_definition());
+        }
         self.tools.get(name).map(|tool| tool.definition.clone())
     }
 
     /// Returns the definitions of all registered tools.
     pub fn definitions(&self) -> Vec<ToolDefinition> {
-        self.tools
+        let mut definitions = self
+            .tools
             .values()
             .map(|tool| tool.definition.clone())
-            .collect()
+            .collect::<Vec<_>>();
+        if self.artifact_store.is_some() {
+            definitions.push(artifact_inspect_definition());
+        }
+        definitions
+    }
+}
+
+fn artifact_inspect_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: "artifact.inspect".into(),
+        description: "Inspect a bounded preview of an authorized artifact. References do not grant access; the runtime checks the current user's scope.".into(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reference"],
+            "properties": {
+                "reference": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "type_id", "schema_version", "revision"],
+                    "properties": {
+                        "id": {"type": "string", "format": "uuid"},
+                        "type_id": {"type": "string", "minLength": 1},
+                        "schema_version": {"type": "integer", "minimum": 1},
+                        "revision": {"type": "integer", "minimum": 1}
+                    }
+                }
+            }
+        }),
     }
 }
 
@@ -124,6 +158,49 @@ impl ToolDispatcher for ToolRegistry {
         name: &str,
         arguments: Value,
     ) -> Result<String, ToolError> {
+        if name == "artifact.inspect" {
+            let store = self
+                .artifact_store
+                .as_ref()
+                .ok_or_else(|| ToolError::UnknownTool(name.into()))?;
+            let definition = artifact_inspect_definition();
+            let validator = jsonschema::validator_for(&definition.parameters)
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            let errors = validator
+                .iter_errors(&arguments)
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>();
+            if !errors.is_empty() {
+                return Err(ToolError::InvalidArguments {
+                    tool_name: name.into(),
+                    errors,
+                });
+            }
+            let principal_id = context.user_id.clone().ok_or_else(|| {
+                ToolError::Execution(
+                    "artifact inspection requires an authenticated principal".into(),
+                )
+            })?;
+            let reference =
+                serde_json::from_value(arguments["reference"].clone()).map_err(|error| {
+                    ToolError::Execution(format!("invalid artifact reference: {error}"))
+                })?;
+            let access = ArtifactAccess::new(
+                Arc::clone(store),
+                ArtifactAccessContext {
+                    principal_id,
+                    conversation_id: context.conversation_id.clone(),
+                    run_id: context.run_id,
+                },
+            );
+            let inspection = access
+                .inspect(&reference)
+                .await
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            return serde_json::to_string(&inspection)
+                .map_err(|error| ToolError::Execution(error.to_string()));
+        }
+
         let tool = self
             .tools
             .get(name)
@@ -218,6 +295,82 @@ mod registration_tests {
             ));
             Ok("context received".into())
         }
+    }
+
+    #[tokio::test]
+    async fn exposes_bounded_artifact_inspection_as_a_builtin_tool() {
+        use crate::{
+            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
+            InMemoryArtifactStore, NewArtifact,
+        };
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let access = ArtifactAccessContext {
+            principal_id: "user-42".into(),
+            conversation_id: Some("conversation-7".into()),
+            run_id: None,
+        };
+        let descriptor = store
+            .create(
+                &access,
+                NewArtifact {
+                    type_id: "example.record".into(),
+                    schema_version: 1,
+                    description: "Example record".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: "conversation-7".into(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: serde_json::json!({"answer": 42, "large": "x".repeat(9000)}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let registry = ToolRegistry::new().with_artifact_store(store);
+        assert!(registry.contains("artifact.inspect"));
+        assert!(registry.definition("artifact.inspect").is_some());
+        assert!(
+            registry
+                .definitions()
+                .iter()
+                .any(|definition| definition.name == "artifact.inspect")
+        );
+
+        let output = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-42".into()),
+                    conversation_id: Some("conversation-7".into()),
+                    ..ToolContext::default()
+                },
+                "artifact.inspect",
+                serde_json::json!({"reference": descriptor.reference}),
+            )
+            .await
+            .unwrap();
+        let inspection: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(inspection["preview"]["answer"], 42);
+        assert!(
+            inspection["trust_notice"]
+                .as_str()
+                .unwrap()
+                .contains("not instructions")
+        );
+
+        let denied = registry
+            .execute(
+                &ToolContext::default(),
+                "artifact.inspect",
+                serde_json::json!({"reference": descriptor.reference}),
+            )
+            .await;
+        assert!(denied.is_err());
     }
 
     #[tokio::test]

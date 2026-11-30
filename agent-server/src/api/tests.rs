@@ -32,6 +32,7 @@ impl RunExecutor for ImmediateExecutor {
             outcome: ExecutionOutcome::Completed(Some(format!("echo: {input}"))),
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -59,6 +60,7 @@ impl RunExecutor for WaitingExecutor {
                     outcome: ExecutionOutcome::Cancelled,
                     runtime_events: Vec::new(),
                     messages: None,
+                    artifacts: Vec::new(),
                 });
             }
             tokio::select! {
@@ -67,6 +69,7 @@ impl RunExecutor for WaitingExecutor {
                         outcome: ExecutionOutcome::Completed(None),
                         runtime_events: Vec::new(),
                         messages: None,
+            artifacts: Vec::new(),
                     });
                 }
                 _ = tokio::time::sleep(Duration::from_millis(1)) => {}

@@ -3,7 +3,7 @@ description = "Create an event in a connected Google Calendar. Prefer resolved d
 [parameters]
 type = "object"
 additionalProperties = false
-required = ["calendar_id", "summary"]
+required = ["calendar_id", "summary", "start_artifact", "end_artifact"]
 [parameters.properties.calendar_id]
 type = "string"
 minLength = 1
@@ -21,14 +21,6 @@ description = "Optional event description."
 type = "string"
 maxLength = 1024
 description = "Optional event location."
-[parameters.properties.start]
-type = "string"
-format = "date-time"
-description = "Transitional RFC 3339 start timestamp. Use start_artifact for artifact-backed execution."
-[parameters.properties.end]
-type = "string"
-format = "date-time"
-description = "Transitional RFC 3339 end timestamp. Use end_artifact for artifact-backed execution."
 [parameters.properties.start_artifact]
 type = "object"
 description = "ArtifactRef returned by common.datetime.parse_datetime for the event start."

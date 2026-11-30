@@ -28,8 +28,9 @@ pub use agent_models::{ModelError, ModelFailureCategory};
 pub use agent_registry::AgentRegistry;
 pub use artifact::{
     Artifact, ArtifactAccess, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactStore,
-    ArtifactValidation, InMemoryArtifactStore, NewArtifact,
+    ArtifactInspection, ArtifactMetadata, ArtifactProvenance, ArtifactRef, ArtifactScope,
+    ArtifactStore, ArtifactValidation, DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, InMemoryArtifactStore,
+    NewArtifact,
 };
 pub use checkpoint::{CheckpointAccess, CheckpointSink, RuntimeCheckpoint};
 pub use checkpoint_recovery::{

@@ -90,6 +90,11 @@ impl AgentRuntimeExecutor {
                         ExecutionOutcome::MaxIterationsReached
                     }
                 };
+                let artifacts = if matches!(&outcome, ExecutionOutcome::Completed(_)) {
+                    result.artifacts
+                } else {
+                    Vec::new()
+                };
                 Ok(ExecutionReport {
                     outcome,
                     // With a live sink, events have already been delivered to the
@@ -100,6 +105,7 @@ impl AgentRuntimeExecutor {
                         result.events
                     },
                     messages: Some(result.messages),
+                    artifacts,
                 })
             }
             Err(failure) => Ok(ExecutionReport {
@@ -110,6 +116,7 @@ impl AgentRuntimeExecutor {
                     failure.events
                 },
                 messages: Some(failure.messages),
+                artifacts: Vec::new(),
             }),
         }
     }

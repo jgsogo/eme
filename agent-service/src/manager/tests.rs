@@ -32,6 +32,7 @@ impl RunExecutor for ImmediateExecutor {
             outcome: ExecutionOutcome::Completed(Some(format!("processed: {input}"))),
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -58,6 +59,7 @@ impl RunExecutor for BlockingExecutor {
             outcome: ExecutionOutcome::Completed(None),
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -85,6 +87,7 @@ impl RunExecutor for CancellationAwareExecutor {
             outcome: ExecutionOutcome::Cancelled,
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -109,6 +112,7 @@ impl RunExecutor for ContextCaptureExecutor {
             outcome: ExecutionOutcome::Completed(None),
             runtime_events: Vec::new(),
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -349,6 +353,7 @@ impl RunExecutor for RuntimeEventExecutor {
                 },
             }],
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
@@ -452,6 +457,7 @@ impl RunExecutor for ModelRoutingEventExecutor {
                 },
             ],
             messages: None,
+            artifacts: Vec::new(),
         })
     }
 }
