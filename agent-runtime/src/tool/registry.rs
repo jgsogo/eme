@@ -20,7 +20,10 @@ impl ToolRegistry {
     /// Every registry has artifact storage, including registries used by tests
     /// and lightweight hosts (which can provide an in-memory implementation).
     pub fn new(artifact_store: Arc<dyn ArtifactStore>) -> Self {
-        Self { tools: BTreeMap::new(), artifact_store }
+        Self {
+            tools: BTreeMap::new(),
+            artifact_store,
+        }
     }
 
     /// Load a tool definition from TOML and register it with its implementation.
