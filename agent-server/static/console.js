@@ -87,11 +87,14 @@ function renderMessages(messages=[],pending=null,retry=null){
    const retryButton=retry&&retry.messageIndex===messageIndex?'<button type="button" class="secondary message-retry" data-retry-message>↻ Retry</button>':'';
    rendered.push('<article class="message user"><div class="role">You</div>'+escapeHtml(value.content)+retryButton+'</article>');
   }else if(kind==="assistant"){
-   if(value.content||(value.tool_calls||[]).length||value.model_id||value.generated_at){
+   // Tool-call-only assistant messages are protocol records, not user-facing chat.
+   // Render only assistant messages with visible content; use the configured agent identity.
+   if(value.content||(value.model_id&&!value.tool_calls?.length)||value.generated_at&&!value.tool_calls?.length){
     const generatedAt=value.generated_at?new Date(value.generated_at):null;
     const timestamp=generatedAt&&!Number.isNaN(generatedAt.getTime())?generatedAt.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):null;
     const metadata=[value.model_id,timestamp].filter(Boolean).map(escapeHtml).join(" · ");
-    rendered.push('<article class="message assistant"><div class="message-heading"><div class="role">Assistant</div>'+(metadata?'<div class="message-metadata">'+metadata+'</div>':'')+'</div>'+(value.content?'<div class="markdown-content">'+renderMarkdown(value.content)+'</div>':'')+'</article>');
+    const agentName=state.conversations.find(conversation=>conversation.id===state.selected)?.agent||"Agent";
+    rendered.push('<article class="message assistant"><div class="message-heading"><div class="role">'+escapeHtml(agentName)+'</div>'+(metadata?'<div class="message-metadata">'+metadata+'</div>':'')+'</div>'+(value.content?'<div class="markdown-content">'+renderMarkdown(value.content)+'</div>':'')+'</article>');
    }
    for(const call of value.tool_calls||[]){
     const fn=call.function||{};
@@ -502,7 +505,7 @@ async function renameFamily(){
  catch(e){setStatus(e.message,"error")}
 }
 
-async function selectConversation(id){if($('conversation-detail-view'))showConversationDetail();closeRunStream();state.runId=null;state.runEvents=[];state.selected=id;state.retry=null;state.messages=[];renderRunEvents([]);try{localStorage.setItem("eme.selectedConversation",id)}catch{}renderConversations();$("messages").innerHTML='<div class="empty">Loading conversation…</div>';try{const [c,runs]=await Promise.all([api("/conversations/"+encodeURIComponent(id)),api("/conversations/"+encodeURIComponent(id)+"/runs")]);if(state.selected!==id)return;$("conversation-title").textContent=c.title||"New conversation";$("conversation-meta").textContent="Agent · "+c.agent+" · Conversation "+c.id+" · ~"+Number(c.history_tokens_estimate||0).toLocaleString()+" history tokens (estimated)";$("edit-conversation-settings").disabled=false;if($("agent"))$("agent").value=c.agent;updateAgentDescription();state.selectedFamilyId=c.selected_family_id||null;renderFamilySelector();state.messageCount=(c.messages||[]).length;state.messages=recoverRunResponse(c.messages||[],runs);const activeRun=runs.find(run=>["queued","running"].includes(run.status));if(activeRun){state.runId=activeRun.run_id;state.activeRuns[id]=activeRun;const alreadyShown=state.messages.some(message=>{const part=messageParts(message);return part?.kind==="user"&&part.value.content===activeRun.input});if(!alreadyShown)state.messages=[...state.messages,{user:{content:activeRun.input}}];renderMessages(state.messages,{label:activeRun.status==="queued"?"Queued…":"Working in the background…",cancelEnabled:true});setStatus("Running · "+activeRun.status)}else{delete state.activeRuns[id];renderMessages(state.messages);setStatus("")}renderConversations();setComposerEnabled(!activeRun);if(activeRun)connectRunStream(id,activeRun.run_id,state.messageCount,activeRun.input)}catch(e){if(state.selected===id){setStatus(e.message,"error");setComposerEnabled(true)}}}
+async function selectConversation(id){if($('conversation-detail-view'))showConversationDetail();closeRunStream();state.runId=null;state.runEvents=[];$("artifacts").hidden=true;$("artifacts-list").replaceChildren();state.selected=id;state.retry=null;state.messages=[];renderRunEvents([]);try{localStorage.setItem("eme.selectedConversation",id)}catch{}renderConversations();$("messages").innerHTML='<div class="empty">Loading conversation…</div>';try{const [c,runs]=await Promise.all([api("/conversations/"+encodeURIComponent(id)),api("/conversations/"+encodeURIComponent(id)+"/runs")]);if(state.selected!==id)return;$("conversation-title").textContent=c.title||"New conversation";$("conversation-meta").textContent="Agent · "+c.agent+" · Conversation "+c.id+" · ~"+Number(c.history_tokens_estimate||0).toLocaleString()+" history tokens (estimated)";$("edit-conversation-settings").disabled=false;if($("agent"))$("agent").value=c.agent;updateAgentDescription();state.selectedFamilyId=c.selected_family_id||null;renderFamilySelector();state.messageCount=(c.messages||[]).length;state.messages=recoverRunResponse(c.messages||[],runs);const activeRun=runs.find(run=>["queued","running"].includes(run.status));if(activeRun){state.runId=activeRun.run_id;state.activeRuns[id]=activeRun;const alreadyShown=state.messages.some(message=>{const part=messageParts(message);return part?.kind==="user"&&part.value.content===activeRun.input});if(!alreadyShown)state.messages=[...state.messages,{user:{content:activeRun.input}}];renderMessages(state.messages,{label:activeRun.status==="queued"?"Queued…":"Working in the background…",cancelEnabled:true});setStatus("Running · "+activeRun.status)}else{delete state.activeRuns[id];renderMessages(state.messages);setStatus("")}renderConversations();setComposerEnabled(!activeRun);if(activeRun)connectRunStream(id,activeRun.run_id,state.messageCount,activeRun.input);const latestCompletedRun=runs.find(run=>run.status==="completed");if(latestCompletedRun)await renderAuthoritativeArtifacts(id,latestCompletedRun.run_id)}catch(e){if(state.selected===id){setStatus(e.message,"error");setComposerEnabled(true)}}}
 function openNewConversationDialog(){const dialog=$("new-conversation-dialog");if(!dialog)return;const name=$("new-conversation-name"),family=$("new-conversation-family"),agent=$("new-conversation-agent");name.value="New conversation";family.innerHTML='<option value="">No family</option>'+state.families.map(f=>'<option value="'+escapeHtml(f.id)+'">'+escapeHtml(f.name)+'</option>').join("");family.value=state.families.some(f=>f.id===state.selectedFamilyId)?state.selectedFamilyId:"";const preferred=$("agent")?.value||agent.value;if(state.agents.some(a=>a.name===preferred))agent.value=preferred;updateAgentDescription();$("new-conversation-status").textContent="";$("new-conversation-submit").disabled=!state.agents.length;dialog.showModal();name.focus();name.select()}
 async function createConversation(event){event.preventDefault();const name=$("new-conversation-name").value.trim(),agent=$("new-conversation-agent").value,familyId=$("new-conversation-family").value||null,status=$("new-conversation-status"),button=$("new-conversation-submit");if(!name){status.textContent="Conversation name must not be empty.";return}if(!agent){status.textContent="Choose an agent.";return}button.disabled=true;status.textContent="Creating conversation…";try{const c=await api("/conversations",{method:"POST",body:JSON.stringify({agent,family_id:familyId})});const updated=await api("/conversations/"+encodeURIComponent(c.id),{method:"PUT",body:JSON.stringify({title:name})});state.showArchived=false;state.selectedFamilyId=familyId;$("new-conversation-dialog").close();await loadConversations();await selectConversation(updated.id||c.id);$("prompt").focus()}catch(e){status.textContent=e.message;setStatus(e.message,"error")}finally{button.disabled=false}}
 function openEditConversationDialog(id=state.selected){
@@ -560,7 +563,7 @@ async function saveConversationSettings(event){
   }catch{}
  }finally{button.disabled=false}
 }
-function clearSelectedConversation(){if($('conversations-overview'))showConversationsOverview();closeRunStream();state.runId=null;state.runEvents=[];state.selected=null;try{localStorage.removeItem("eme.selectedConversation")}catch{}state.selectedFamilyId=null;renderFamilySelector();state.messageCount=0;state.messages=[];$("conversation-title").textContent="No conversation selected";$("conversation-meta").textContent="Create a conversation to get started";$("edit-conversation-settings").disabled=true;$("messages").innerHTML='<div class="empty">Choose an existing conversation or create a new one.</div>';$("prompt").value="";setComposerEnabled(false);renderConversations()}
+function clearSelectedConversation(){if($('conversations-overview'))showConversationsOverview();closeRunStream();state.runId=null;state.runEvents=[];$("artifacts").hidden=true;$("artifacts-list").replaceChildren();state.selected=null;try{localStorage.removeItem("eme.selectedConversation")}catch{}state.selectedFamilyId=null;renderFamilySelector();state.messageCount=0;state.messages=[];$("conversation-title").textContent="No conversation selected";$("conversation-meta").textContent="Create a conversation to get started";$("edit-conversation-settings").disabled=true;$("messages").innerHTML='<div class="empty">Choose an existing conversation or create a new one.</div>';$("prompt").value="";setComposerEnabled(false);renderConversations()}
 async function archiveConversation(id){
  const conversation=state.conversations.find(c=>c.id===id);if(!conversation)return;
  const restoring=state.showArchived;
@@ -578,15 +581,14 @@ function closeRunStream(){
  if(state.eventSource){state.eventSource.close();state.eventSource=null}
 }
 async function renderAuthoritativeArtifacts(conversationId,runId){
+ const section=$("artifacts"),list=$("artifacts-list");
+ if(!section||!list)return;
+ section.hidden=true;list.replaceChildren();
  try{
   const result=await api("/runs/"+encodeURIComponent(runId)+"/artifacts");
   if(state.selected!==conversationId||!Array.isArray(result?.rendered)||!result.rendered.length)return;
-  const container=$("messages");if(!container)return;
-  container.querySelector(".artifact-authoritative-details")?.remove();
-  const section=document.createElement("section");section.className="artifact-authoritative-details";
-  const heading=document.createElement("strong");heading.textContent="Verified details";section.append(heading);
-  for(const detail of result.rendered){const item=document.createElement("p");item.textContent=detail;section.append(item)}
-  container.append(section);container.scrollTop=container.scrollHeight;
+  for(const detail of result.rendered){const item=document.createElement("li");item.textContent=detail;list.append(item)}
+  section.hidden=false;
  }catch(error){console.warn("Could not load authoritative artifact details",error)}
 }
 function connectRunStream(conversationId,runId,previousMessageCount,input){

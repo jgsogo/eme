@@ -575,19 +575,29 @@ async fn get_run_artifacts(
         return HttpResponse::Ok().json(Vec::<agent_runtime::Artifact>::new());
     }
 
-    // Artifacts are transient service outputs. A completed run recovered from
-    // durable storage after a restart legitimately has no in-memory payloads.
-    let mut artifact_outputs = manager.artifacts(run_id).await.unwrap_or_default();
-    if artifact_outputs.is_empty() {
-        artifact_outputs = durable_artifacts_for_run(
-            &run,
-            &request,
-            auth.as_deref().map(|value| &**value),
-            store.as_ref().map(|value| value.get_ref().as_ref()),
-            identities.as_ref().map(|value| value.get_ref().as_ref()),
-            artifacts.as_ref().map(|value| value.get_ref().as_ref()),
-        )
-        .await;
+    // Artifacts have conversation scope, so artifacts are shared across
+    // runs in that conversation. Rehydrate all persisted references, then add
+    // any outputs from this run that have not yet reached the conversation log.
+    let mut artifact_outputs = durable_artifacts_for_run(
+        &run,
+        &request,
+        auth.as_deref().map(|value| &**value),
+        store.as_ref().map(|value| value.get_ref().as_ref()),
+        identities.as_ref().map(|value| value.get_ref().as_ref()),
+        artifacts.as_ref().map(|value| value.get_ref().as_ref()),
+    )
+    .await;
+    let mut seen = artifact_outputs
+        .iter()
+        .map(|artifact| artifact.id)
+        .collect::<HashSet<_>>();
+    for artifact in manager.artifacts(run_id).await.unwrap_or_default() {
+        if artifact_outputs.len() >= 16 {
+            break;
+        }
+        if seen.insert(artifact.id) {
+            artifact_outputs.push(artifact);
+        }
     }
     let rendered = artifact_outputs
         .iter()
