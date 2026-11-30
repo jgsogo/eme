@@ -18,7 +18,7 @@ impl AddNote {
 pub(super) fn definition() -> ToolDefinition {
     ToolDefinition {
         name: "notes.add".into(),
-        description: "Create a note for the current user. Notes are private by default. To share a note with a family, provide that family's ID as family_id; the user must be a member of that family.".into(),
+        description: "Create a note for the current user. Notes are private by default. To share a note with a family, provide that family's ID as family_id; the user must be a member of that family. Returns the persisted Note and, when artifact storage is available, a conversation artifact reference to that Note.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
