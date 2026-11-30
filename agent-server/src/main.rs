@@ -15,7 +15,7 @@ mod console_event_sink;
 mod media_integration;
 mod telegram;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use actix_web::{App, HttpServer, middleware, web};
 use agent_server::{LanInvitationConfig, auth::TelegramAuth};
@@ -181,6 +181,26 @@ async fn main() -> Result<()> {
     let notes_store = resolver.notes.clone();
     let books_store = resolver.books.clone();
     let artifact_store = Arc::clone(&resolver.artifact_store);
+    // Expiry is enforced on every read; this worker physically removes expired
+    // rows so the durable store does not grow indefinitely.
+    let artifact_pruner = if args.artifact_prune_interval_secs == 0 {
+        info!("artifact expiry pruning disabled");
+        None
+    } else {
+        let store = Arc::clone(&artifact_store);
+        let interval = Duration::from_secs(args.artifact_prune_interval_secs);
+        Some(tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            loop {
+                ticker.tick().await;
+                match store.prune_expired(chrono::Utc::now()).await {
+                    Ok(0) => {}
+                    Ok(deleted) => info!(deleted, "expired artifacts pruned"),
+                    Err(error) => warn!(%error, "artifact expiry pruning failed; will retry"),
+                }
+            }
+        }))
+    };
     let telegram_agents = agents.list().to_vec();
     let executor = Arc::new(AgentRuntimeExecutor::new(resolver));
     let identity_store = Arc::new(
@@ -406,6 +426,9 @@ async fn main() -> Result<()> {
     .await;
 
     task_scheduler.shutdown().await;
+    if let Some(pruner) = artifact_pruner {
+        pruner.abort();
+    }
     if let Err(error) = &server_result {
         warn!(%error, "HTTP server stopped with an error");
     }

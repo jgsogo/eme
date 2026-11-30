@@ -36,6 +36,11 @@ pub(super) struct Args {
     #[arg(long, default_value = "secretario")]
     pub(super) telegram_agent: String,
 
+    /// Interval in seconds between physical deletion of expired artifacts.
+    /// Set to 0 to disable pruning; expiry checks on reads remain enabled.
+    #[arg(long, default_value_t = 3600)]
+    pub(super) artifact_prune_interval_secs: u64,
+
     /// Maximum number of runs waiting in the execution queue.
     #[arg(long, default_value_t = 100)]
     pub(super) max_queued_runs: usize,
