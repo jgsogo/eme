@@ -30,23 +30,36 @@ impl SqliteArtifactStore {
         }
         let (kind, id) = scope_parts(scope);
         let connection = self.connection.lock().await;
-        connection
+        let deleted = connection
             .execute(
                 "DELETE FROM artifacts WHERE owner_id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
                 params![owner_id, kind, id],
             )
-            .map_err(|_| ArtifactError::StoreUnavailable)
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        tracing::info!(
+            audit_event = "artifact_deleted",
+            scope_kind = kind,
+            deleted_count = deleted,
+            "artifact scope cleanup completed"
+        );
+        Ok(deleted)
     }
 
     /// Permanently remove all artifacts whose explicit expiry deadline has passed.
     pub async fn prune_expired(&self, now: DateTime<Utc>) -> Result<usize, ArtifactError> {
         let connection = self.connection.lock().await;
-        connection
+        let deleted = connection
             .execute(
                 "DELETE FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?1",
                 [now.to_rfc3339()],
             )
-            .map_err(|_| ArtifactError::StoreUnavailable)
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        tracing::info!(
+            audit_event = "artifact_expired",
+            deleted_count = deleted,
+            "expired artifacts pruned"
+        );
+        Ok(deleted)
     }
 
     /// Open or create an artifact database at the supplied path.
@@ -199,6 +212,7 @@ impl ArtifactStore for SqliteArtifactStore {
         let descriptor_json =
             serde_json::to_string(&descriptor).map_err(|_| ArtifactError::StoreUnavailable)?;
         let connection = self.connection.lock().await;
+        let payload_bytes = artifact_json.len();
         connection
             .execute(
                 "INSERT INTO artifacts (id, owner_id, scope_kind, scope_id, type_id, schema_version, revision, created_at, descriptor_json, artifact_json, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -217,6 +231,13 @@ impl ArtifactStore for SqliteArtifactStore {
                 ],
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
+        tracing::info!(
+            audit_event = "artifact_created",
+            artifact_id = %artifact.id,
+            artifact_type = %artifact.metadata.type_id,
+            payload_bytes,
+            "artifact created"
+        );
         Ok(descriptor)
     }
 
@@ -237,15 +258,36 @@ impl ArtifactStore for SqliteArtifactStore {
         let (json, expires_at) = row.ok_or(ArtifactError::NotFound)?;
         let artifact: Artifact =
             serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
-        validate_reference(access, &artifact, reference)?;
+        if let Err(error) = validate_reference(access, &artifact, reference) {
+            tracing::warn!(
+                audit_event = "artifact_access_denied",
+                artifact_id = %reference.id,
+                artifact_type = %reference.type_id,
+                error = %error,
+                "artifact resolution denied"
+            );
+            return Err(error);
+        }
         if expires_at
             .as_deref()
             .map(parse_expiry)
             .transpose()?
             .is_some_and(|expires_at| expires_at <= Utc::now())
         {
+            tracing::warn!(
+                audit_event = "artifact_expired",
+                artifact_id = %reference.id,
+                artifact_type = %reference.type_id,
+                "expired artifact resolution rejected"
+            );
             return Err(ArtifactError::Expired);
         }
+        tracing::info!(
+            audit_event = "artifact_resolved",
+            artifact_id = %reference.id,
+            artifact_type = %reference.type_id,
+            "artifact resolved"
+        );
         Ok(artifact)
     }
 
@@ -274,6 +316,12 @@ impl ArtifactStore for SqliteArtifactStore {
             expires_at,
         ) = row.ok_or(ArtifactError::NotFound)?;
         if owner != access.principal_id {
+            tracing::warn!(
+                audit_event = "artifact_access_denied",
+                artifact_id = %reference.id,
+                artifact_type = %reference.type_id,
+                "artifact descriptor access denied"
+            );
             return Err(ArtifactError::AccessDenied);
         }
         if !scope_is_authorized(access, &scope_kind, &scope_id) {
@@ -296,7 +344,15 @@ impl ArtifactStore for SqliteArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
+        let descriptor =
+            serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)?;
+        tracing::info!(
+            audit_event = "artifact_described",
+            artifact_id = %reference.id,
+            artifact_type = %reference.type_id,
+            "artifact descriptor resolved"
+        );
+        Ok(descriptor)
     }
 }
 

@@ -18,3 +18,4 @@ rusqlite = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
 ring = "0.17.14"
+tracing = { workspace = true }
