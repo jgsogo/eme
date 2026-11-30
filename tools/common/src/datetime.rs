@@ -3,10 +3,8 @@
 mod types;
 pub(crate) use types::*;
 
-use agent_runtime::{
-    ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact, Tool, ToolContext,
-    ToolError,
-};
+use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact};
+use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use chrono_tz::Tz;

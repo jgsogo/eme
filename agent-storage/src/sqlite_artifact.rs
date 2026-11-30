@@ -2,9 +2,9 @@
 
 use std::{path::Path, sync::Arc};
 
-use agent_runtime::{
+use agent_artifacts::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore,
+    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, ArtifactValidation,
     DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact,
 };
 use async_trait::async_trait;
@@ -140,7 +140,7 @@ impl SqliteArtifactStore {
                 return Err(ArtifactError::AccessDenied);
             }
             if artifact.metadata.provenance.run_id == Some(run_id)
-                && artifact.metadata.validation == agent_runtime::ArtifactValidation::Validated
+                && artifact.metadata.validation == ArtifactValidation::Validated
             {
                 artifacts.push(artifact);
             }

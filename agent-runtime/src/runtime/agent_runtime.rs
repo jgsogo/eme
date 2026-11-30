@@ -1,6 +1,8 @@
 //! Coordinates model turns, tool calls, authorization, cancellation, and run results.
 
 use std::collections::HashSet;
+
+use agent_artifacts::{Artifact, ArtifactDescriptor, ArtifactRef, ArtifactValidation};
 use std::sync::Arc;
 
 use agent_metering::{InvocationOutcome, MeteredValue, ReportedCost, UsageDimensions, UsageRecord};
@@ -14,8 +16,7 @@ use super::{
 };
 use crate::evaluation::find_hallucinated_tool_invocations;
 use crate::{
-    Agent, AgentModel, Artifact, ArtifactAccess, ArtifactDescriptor, ArtifactRef,
-    ArtifactValidation, Authorization, ErrorCategory, FixedModelRouter, Message, ModelError,
+    Agent, AgentModel, ArtifactAccess, Authorization, ErrorCategory, FixedModelRouter, Message, ModelError,
     ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
