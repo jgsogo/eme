@@ -241,7 +241,10 @@ mod tests {
                 }
             }),
         );
-        assert_eq!(render(&artifact).as_deref(), Some("Note — Title: Science museum"));
+        assert_eq!(
+            render(&artifact).as_deref(),
+            Some("Note — Title: Science museum")
+        );
     }
 
     #[test]
