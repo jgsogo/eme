@@ -171,10 +171,15 @@ fn bounded_value(value: &Value, depth: usize, budget: &mut usize) -> Value {
         Value::Object(object) => {
             let mut result = serde_json::Map::new();
             for (key, value) in object.iter().take(MAX_INSPECTION_ITEMS) {
-                if *budget == 0 { break; }
+                if *budget == 0 {
+                    break;
+                }
                 let key_cost = key.len().min(*budget);
                 *budget -= key_cost;
-                result.insert(key.chars().take(key_cost).collect(), bounded_value(value, depth + 1, budget));
+                result.insert(
+                    key.chars().take(key_cost).collect(),
+                    bounded_value(value, depth + 1, budget),
+                );
             }
             if object.len() > MAX_INSPECTION_ITEMS || *budget == 0 {
                 result.insert("_truncated".into(), Value::Bool(true));
@@ -194,7 +199,9 @@ fn bounded_value(value: &Value, depth: usize, budget: &mut usize) -> Value {
         }
         Value::String(value) => {
             let mut take = value.len().min(*budget).min(1024);
-            while !value.is_char_boundary(take) { take -= 1; }
+            while !value.is_char_boundary(take) {
+                take -= 1;
+            }
             *budget = budget.saturating_sub(take);
             if take < value.len() {
                 Value::String(format!("{}[truncated]", &value[..take]))
@@ -301,7 +308,10 @@ impl ArtifactAccess {
     }
 
     /// Return a bounded payload preview after re-checking the trusted access context.
-    pub async fn inspect(&self, reference: &ArtifactRef) -> Result<ArtifactInspection, ArtifactError> {
+    pub async fn inspect(
+        &self,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactInspection, ArtifactError> {
         let artifact = self.get(reference).await?;
         let mut budget = MAX_INSPECTION_BYTES;
         Ok(ArtifactInspection {
@@ -702,14 +712,21 @@ mod tests {
             )
             .await
             .unwrap();
-        let access = ArtifactAccess::new(Arc::clone(&store) as Arc<dyn ArtifactStore>, context.clone());
+        let access = ArtifactAccess::new(
+            Arc::clone(&store) as Arc<dyn ArtifactStore>,
+            context.clone(),
+        );
         let inspected = access.inspect(&descriptor.reference).await.unwrap();
         assert_eq!(inspected.preview["title"], "A useful result");
-        assert!(serde_json::to_vec(&inspected.preview).unwrap().len() <= MAX_INSPECTION_BYTES + 128);
+        assert!(
+            serde_json::to_vec(&inspected.preview).unwrap().len() <= MAX_INSPECTION_BYTES + 128
+        );
 
         let mut other = context;
         other.principal_id = "other-user".into();
-        let denied = ArtifactAccess::new(store, other).inspect(&descriptor.reference).await;
+        let denied = ArtifactAccess::new(store, other)
+            .inspect(&descriptor.reference)
+            .await;
         assert_eq!(denied, Err(ArtifactError::AccessDenied));
     }
 
