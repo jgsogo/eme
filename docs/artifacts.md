@@ -16,13 +16,14 @@ The platform therefore needs a way to retain structured results independently of
 
 ## The idea: artifacts and references
 
-An **artifact** is a structured value produced or accepted by the platform during an agent workflow. Examples could include:
+An **artifact** is a conversation-level representation of structured information that is useful to the user or to later steps in an agent workflow. It may contain a value in its own right, or it may refer to a resource owned by another domain subsystem. Examples include:
 
-- A date resolved by a deterministic temporal tool.
-- A search result set or a normalized document.
-- A calculation with its inputs and result.
-- A generated plan, report, or other structured output.
-- An intermediate result passed from one tool or agent to another.
+- A date resolved by a deterministic temporal tool and used by a later calendar operation.
+- A reference to a persisted Note, whose canonical content remains in the Notes subsystem.
+- A provider-confirmed Google Calendar event.
+- A search result set, calculation, generated plan, report, or intermediate result passed between tools.
+
+Artifacts are not synonymous with database entities. Some are transient workflow values; others represent persistent domain resources. Persistence is an explicit lifecycle choice, not a requirement for something to be an artifact.
 
 An artifact has two complementary parts:
 
