@@ -135,7 +135,7 @@ impl Tool for ParseDateTime {
         // Artifact references are the sole output contract: exact values stay in
         // the store and are resolved by trusted consumers or bounded inspection.
         let access = context.artifacts.as_ref().ok_or_else(|| {
-            ToolError::Configuration("datetime parsing requires artifact storage".into())
+            ToolError::Configuration("datetime parsing requires authenticated scoped artifact access".into())
         })?;
         let run_id = context.run_id.ok_or_else(|| {
             ToolError::Configuration("datetime parsing requires a trusted run scope".into())
