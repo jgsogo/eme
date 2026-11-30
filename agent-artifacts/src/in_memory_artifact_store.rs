@@ -301,9 +301,15 @@ mod tests {
     async fn run_scoped_artifact_cannot_be_read_from_another_run() {
         let store = InMemoryArtifactStore::new();
         let owner = access();
-        let descriptor = store.create(&owner, new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(1),
-        })).await.unwrap();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(1),
+                }),
+            )
+            .await
+            .unwrap();
         let mut other_run = owner;
         other_run.run_id = Some(Uuid::from_u128(2));
         assert_eq!(

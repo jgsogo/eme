@@ -455,7 +455,10 @@ mod registration_tests {
 
     #[tokio::test]
     async fn injects_scoped_artifact_access_into_tools() {
-        use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact};
+        use agent_artifacts::{
+            ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
+            InMemoryArtifactStore, NewArtifact,
+        };
 
         let store = Arc::new(InMemoryArtifactStore::new());
         let access = agent_artifacts::ArtifactAccessContext {
