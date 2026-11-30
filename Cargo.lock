@@ -193,6 +193,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agent-artifacts"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "agent-config"
 version = "0.1.0"
 dependencies = [
@@ -236,6 +249,7 @@ dependencies = [
 name = "agent-runtime"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-metering",
  "agent-models",
@@ -263,6 +277,7 @@ name = "agent-server"
 version = "0.1.0"
 dependencies = [
  "actix-web",
+ "agent-artifacts",
  "agent-metering",
  "agent-models",
  "agent-runtime",
@@ -301,6 +316,7 @@ dependencies = [
 name = "agent-service"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-metering",
  "agent-runtime",
@@ -319,6 +335,7 @@ dependencies = [
 name = "agent-storage"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-metering",
  "agent-models",
  "agent-runtime",
@@ -814,6 +831,7 @@ dependencies = [
 name = "common-tools"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-runtime",
  "async-trait",
@@ -1438,6 +1456,7 @@ dependencies = [
 name = "google-tool"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-runtime",
  "agent-service",

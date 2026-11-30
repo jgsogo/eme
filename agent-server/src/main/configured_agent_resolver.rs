@@ -2,6 +2,7 @@
 
 use std::{sync::{Arc, Weak}, time::Duration};
 
+use agent_artifacts::ArtifactStore;
 use agent_models::{
     ModelCatalogOverrides, ModelCapability, ModelError, ModelFailureCategory,
     Registry as ModelRegistry,
@@ -80,7 +81,7 @@ impl ConfiguredAgentResolver {
             SqliteArtifactStore::open(data_dir.join("artifacts.sqlite"))
                 .context("opening SQLite artifact storage")?,
         );
-        let artifact_store_for_tools: Arc<dyn agent_runtime::ArtifactStore> = artifact_store.clone();
+        let artifact_store_for_tools: Arc<dyn ArtifactStore> = artifact_store.clone();
         let mut tools = ToolRegistry::new().with_artifact_store(artifact_store_for_tools);
         let books = BookStore::open(data_dir.join("books.sqlite")).context("opening personal book collection")?;
         books_tool::register_tools(&mut tools, books.clone()).context("registering book collection tools")?;

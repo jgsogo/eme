@@ -1,0 +1,16 @@
+[package]
+name = "agent-artifacts"
+version = "0.1.0"
+edition = "2024"
+description = "Backend-independent artifact domain types and storage contracts for EME."
+
+[dependencies]
+async-trait = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

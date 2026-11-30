@@ -18,7 +18,8 @@ use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path},
 };
-use agent_runtime::{ArtifactScope, Message, ToolContext};
+use agent_artifacts::ArtifactScope;
+use agent_runtime::{Message, ToolContext};
 use agent_service::{FamilyService, FamilyServiceError, RunManager, RunStatus, SubmitRunError};
 use agent_storage::{
     Conversation, ConversationId, ConversationStoreError, FamilyId, FileUserIdentityStore,

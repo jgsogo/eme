@@ -1,7 +1,8 @@
 //! In-memory registration, schema validation, and execution of tool implementations.
 
 use super::{RegisteredTool, Tool, ToolDispatcher, ToolError};
-use crate::{ArtifactAccess, ArtifactAccessContext, ArtifactStore, ToolContext, ToolDefinition};
+use crate::{ArtifactAccess, ToolContext, ToolDefinition};
+use agent_artifacts::{ArtifactAccessContext, ArtifactStore};
 use agent_config::{ConfigError, read_toml};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -299,7 +300,7 @@ mod registration_tests {
 
     #[tokio::test]
     async fn exposes_bounded_artifact_inspection_as_a_builtin_tool() {
-        use crate::{
+        use agent_artifacts::{
             ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
             InMemoryArtifactStore, NewArtifact,
         };
@@ -454,13 +455,13 @@ mod registration_tests {
 
     #[tokio::test]
     async fn injects_scoped_artifact_access_into_tools() {
-        use crate::{
+        use agent_artifacts::{
             ArtifactProvenance, ArtifactScope, ArtifactStore, ArtifactValidation,
             InMemoryArtifactStore, NewArtifact,
         };
 
         let store = Arc::new(InMemoryArtifactStore::new());
-        let access = crate::ArtifactAccessContext {
+        let access = agent_artifacts::ArtifactAccessContext {
             principal_id: "user-42".into(),
             conversation_id: Some("conversation-7".into()),
             run_id: Some(uuid::Uuid::from_u128(7)),
@@ -529,7 +530,7 @@ mod registration_tests {
 
     #[tokio::test]
     async fn tools_without_authenticated_principal_do_not_receive_artifact_access() {
-        use crate::InMemoryArtifactStore;
+        use agent_artifacts::InMemoryArtifactStore;
 
         let mut registry =
             ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));

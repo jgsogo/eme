@@ -1,5 +1,5 @@
 //! Deterministic presentation of validated artifact facts.
-use agent_runtime::Artifact;
+use agent_artifacts::{Artifact, ArtifactValidation};
 use chrono::{DateTime, NaiveDate};
 
 /// Render validated facts using an artifact-provided, declarative presentation contract.
@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDate};
 /// Only scalar values are rendered. Paths are dot-separated object keys; arrays,
 /// nested objects, missing values, and unvalidated artifacts are never displayed.
 pub(super) fn render(artifact: &Artifact) -> Option<String> {
-    if artifact.metadata.validation != agent_runtime::ArtifactValidation::Validated {
+    if artifact.metadata.validation != ArtifactValidation::Validated {
         return None;
     }
     render_declared(&artifact.value).or_else(|| match artifact.metadata.type_id.as_str() {
@@ -117,7 +117,7 @@ fn render_event_time(value: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_runtime::{
+    use agent_artifacts::{
         ArtifactId, ArtifactMetadata, ArtifactProvenance, ArtifactScope, ArtifactValidation,
     };
     use chrono::Utc;

@@ -1,6 +1,8 @@
 //! Coordinates model turns, tool calls, authorization, cancellation, and run results.
 
 use std::collections::HashSet;
+
+use agent_artifacts::{Artifact, ArtifactDescriptor, ArtifactRef, ArtifactValidation};
 use std::sync::Arc;
 
 use agent_metering::{InvocationOutcome, MeteredValue, ReportedCost, UsageDimensions, UsageRecord};
@@ -14,9 +16,8 @@ use super::{
 };
 use crate::evaluation::find_hallucinated_tool_invocations;
 use crate::{
-    Agent, AgentModel, Artifact, ArtifactAccess, ArtifactDescriptor, ArtifactRef,
-    ArtifactValidation, Authorization, ErrorCategory, FixedModelRouter, Message, ModelError,
-    ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
+    Agent, AgentModel, ArtifactAccess, Authorization, ErrorCategory, FixedModelRouter, Message,
+    ModelError, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
 use tokio::sync::mpsc;
@@ -1289,9 +1290,10 @@ mod family_context_tests {
     }
     #[tokio::test]
     async fn model_context_includes_only_authorized_artifact_descriptors() {
-        use crate::{
-            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
-            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, Message, NewArtifact,
+        use crate::ArtifactAccess;
+        use agent_artifacts::{
+            ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+            ArtifactValidation, InMemoryArtifactStore, NewArtifact,
         };
         use serde_json::json;
 
@@ -1355,9 +1357,10 @@ mod family_context_tests {
 
     #[tokio::test]
     async fn completed_run_exposes_only_authorized_successful_tool_artifacts() {
-        use crate::{
-            ArtifactAccess, ArtifactAccessContext, ArtifactProvenance, ArtifactScope,
-            ArtifactStore, ArtifactValidation, InMemoryArtifactStore, NewArtifact,
+        use crate::ArtifactAccess;
+        use agent_artifacts::{
+            ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+            ArtifactValidation, InMemoryArtifactStore, NewArtifact,
         };
         use serde_json::json;
 

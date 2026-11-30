@@ -1,7 +1,8 @@
 //! Execution results and runtime events returned by a run executor.
 
 use super::ExecutionOutcome;
-use agent_runtime::{Artifact, Message, RunEvent as RuntimeEvent};
+use agent_artifacts::Artifact;
+use agent_runtime::{Message, RunEvent as RuntimeEvent};
 
 /// Runtime outcome and the events emitted while executing it.
 #[derive(Debug, Clone)]

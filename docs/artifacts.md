@@ -118,7 +118,7 @@ This is a platform capability, not merely a prompt optimization. It gives EME a 
 
 ## Current implementation and planned evolution
 
-The first implementation establishes the domain model and storage contract in `agent-runtime`:
+The artifact domain model and storage contract live in the independent `agent-artifacts` crate. `agent-runtime` supplies the trusted scoped capability injected into tools, while `agent-storage` provides durable implementations:
 
 - Artifact IDs are opaque; references include type, schema version, and revision.
 - Artifacts are immutable. A changed value is represented by a new artifact, with provenance available to link it to earlier values.

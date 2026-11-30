@@ -1,9 +1,10 @@
 //! Internal state used to supervise an active or queued run.
 
 use crate::{Run, RunEvent, RunEventKind, RunId};
+use agent_artifacts::Artifact;
 use agent_runtime::{
-    Artifact, CancellationToken, Message, RunEvent as RuntimeEvent,
-    RunEventKind as RuntimeEventKind, RuntimeCheckpoint, ToolContext,
+    CancellationToken, Message, RunEvent as RuntimeEvent, RunEventKind as RuntimeEventKind,
+    RuntimeCheckpoint, ToolContext,
 };
 use tokio::sync::broadcast;
 

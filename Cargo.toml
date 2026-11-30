@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "agent-config",
+    "agent-artifacts",
     "agent-models",
     "agent-runtime",
     "agent-service",

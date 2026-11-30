@@ -1,7 +1,8 @@
 //! Successful or stopped run outcome and its accumulated conversation trace.
 
 use super::{RunEvent, RunStatus};
-use crate::{Artifact, Message};
+use crate::Message;
+use agent_artifacts::Artifact;
 use uuid::Uuid;
 
 pub struct RunResult {

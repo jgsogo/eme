@@ -1,0 +1,31 @@
+//! Backend-independent asynchronous artifact storage contract.
+
+use async_trait::async_trait;
+
+use super::{
+    Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactRef, NewArtifact,
+};
+
+/// Storage contract used by the runtime. Implementations must enforce access
+/// checks on every read; artifact IDs must never be treated as bearer tokens.
+#[async_trait]
+pub trait ArtifactStore: Send + Sync {
+    async fn create(
+        &self,
+        access: &ArtifactAccessContext,
+        artifact: NewArtifact,
+    ) -> Result<ArtifactDescriptor, ArtifactError>;
+
+    async fn get(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<Artifact, ArtifactError>;
+
+    /// Resolve only the payload-free descriptor, without loading the value.
+    async fn describe(
+        &self,
+        access: &ArtifactAccessContext,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError>;
+}
