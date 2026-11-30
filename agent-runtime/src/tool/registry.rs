@@ -333,7 +333,7 @@ mod registration_tests {
             .await
             .unwrap();
 
-        let registry = ToolRegistry::new().with_artifact_store(store);
+        let registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         assert!(registry.contains("artifact.inspect"));
         assert!(registry.definition("artifact.inspect").is_some());
         assert!(
