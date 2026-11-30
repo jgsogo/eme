@@ -110,7 +110,9 @@ impl SqliteArtifactStore {
             .prepare(
                 "SELECT artifact_json, expires_at FROM artifacts
                  WHERE owner_id = ?1
-                 ORDER BY created_at ASC",
+                   AND json_extract(artifact_json, '$.metadata.provenance.run_id') = ?2
+                 ORDER BY created_at ASC
+                 LIMIT 16",
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         let rows = statement
@@ -486,33 +488,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lists_only_validated_artifacts_for_the_exact_run() {
+    async fn lists_only_validated_artifacts_created_by_the_exact_run() {
         let store = SqliteArtifactStore::open_in_memory().unwrap();
         let owner = access();
-        let run_scope = ArtifactScope::Run {
-            run_id: Uuid::from_u128(1),
+        let conversation_scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
         };
         let validated = store
-            .create(&owner, new_artifact(run_scope.clone()))
+            .create(&owner, new_artifact(conversation_scope.clone()))
             .await
             .unwrap();
-        let mut unverified = new_artifact(run_scope);
+
+        let mut unverified = new_artifact(conversation_scope.clone());
         unverified.validation = ArtifactValidation::Unverified;
         store.create(&owner, unverified).await.unwrap();
 
-        let listed = store.list_run_scoped(&owner).await.unwrap();
+        let mut other_run = new_artifact(conversation_scope);
+        other_run.provenance.run_id = Some(Uuid::from_u128(2));
+        store.create(&owner, other_run).await.unwrap();
+
+        // The temporary conversation may already be gone when this API is called.
+        let run_access = ArtifactAccessContext {
+            conversation_id: None,
+            ..owner.clone()
+        };
+        let listed = store.list_created_by_run(&run_access).await.unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].reference(), validated.reference);
 
-        let mut another_run = owner;
-        another_run.run_id = Some(Uuid::from_u128(2));
-        assert!(
-            store
-                .list_run_scoped(&another_run)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        let mut another_run_access = run_access;
+        another_run_access.run_id = Some(Uuid::from_u128(2));
+        let other_run_artifacts = store
+            .list_created_by_run(&another_run_access)
+            .await
+            .unwrap();
+        assert_eq!(other_run_artifacts.len(), 1);
     }
 
     #[tokio::test]
