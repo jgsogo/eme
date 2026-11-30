@@ -2,14 +2,69 @@
 use agent_runtime::Artifact;
 use chrono::{DateTime, NaiveDate};
 
-/// Render an artifact only when its type and payload match a known contract.
+/// Render validated facts using an artifact-provided, declarative presentation contract.
+///
+/// The contract lives under `_presentation` in the payload:
+/// `{"title":"...","fields":[{"label":"...","path":"..."}]}`.
+/// Only scalar values are rendered. Paths are dot-separated object keys; arrays,
+/// nested objects, missing values, and unvalidated artifacts are never displayed.
 pub(super) fn render(artifact: &Artifact) -> Option<String> {
     if artifact.metadata.validation != agent_runtime::ArtifactValidation::Validated {
         return None;
     }
-    match artifact.metadata.type_id.as_str() {
+    render_declared(&artifact.value).or_else(|| match artifact.metadata.type_id.as_str() {
         "temporal.resolved_datetime" => render_datetime(&artifact.value),
         "google.calendar_event" => render_calendar_event(&artifact.value),
+        _ => None,
+    })
+}
+
+fn render_declared(value: &serde_json::Value) -> Option<String> {
+    let presentation = value.get("_presentation")?.as_object()?;
+    let title = presentation.get("title")?.as_str()?.trim();
+    if title.is_empty() || title.len() > 160 {
+        return None;
+    }
+    let fields = presentation.get("fields")?.as_array()?;
+    if fields.is_empty() || fields.len() > 8 {
+        return None;
+    }
+
+    let mut rendered = title.to_owned();
+    let mut rendered_fields = 0;
+    for field in fields {
+        let Some(label) = field.get("label").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(path) = field.get("path").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if label.trim().is_empty() || label.len() > 64 || path.len() > 256 {
+            continue;
+        }
+        let Some(value) = scalar_at_path(value, path) else {
+            continue;
+        };
+        rendered.push_str(&format!(" — {}: {}", label.trim(), value));
+        rendered_fields += 1;
+    }
+    (rendered_fields > 0).then_some(rendered)
+}
+
+fn scalar_at_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<String> {
+    let mut current = value;
+    for segment in path.split('.') {
+        if segment.is_empty() || segment == "_presentation" {
+            return None;
+        }
+        current = current.get(segment)?;
+    }
+    match current {
+        serde_json::Value::String(value) if !value.trim().is_empty() && value.len() <= 512 => {
+            Some(value.trim().to_owned())
+        }
+        serde_json::Value::Number(value) => Some(value.to_string()),
+        serde_json::Value::Bool(value) => Some(value.to_string()),
         _ => None,
     }
 }
@@ -90,6 +145,49 @@ mod tests {
             },
             value,
         }
+    }
+
+    #[test]
+    fn renders_declared_fields_for_an_unregistered_artifact_type() {
+        let artifact = artifact(
+            "research.summary",
+            serde_json::json!({
+                "title": "Quarterly research",
+                "count": 3,
+                "status": "complete",
+                "_presentation": {
+                    "title": "Research summary",
+                    "fields": [
+                        {"label": "Status", "path": "status"},
+                        {"label": "Documents", "path": "count"}
+                    ]
+                }
+            }),
+        );
+        assert_eq!(
+            render(&artifact).as_deref(),
+            Some("Research summary — Status: complete — Documents: 3")
+        );
+    }
+
+    #[test]
+    fn declared_renderer_ignores_nested_and_unbounded_values() {
+        let artifact = artifact(
+            "research.summary",
+            serde_json::json!({
+                "nested": {"secret": "not rendered"},
+                "items": ["not rendered"],
+                "_presentation": {
+                    "title": "Summary",
+                    "fields": [
+                        {"label": "Nested", "path": "nested"},
+                        {"label": "Items", "path": "items"},
+                        {"label": "Missing", "path": "missing"}
+                    ]
+                }
+            }),
+        );
+        assert!(render(&artifact).is_none());
     }
 
     #[test]

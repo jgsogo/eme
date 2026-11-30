@@ -92,6 +92,65 @@ impl SqliteArtifactStore {
         Ok(deleted)
     }
 
+    /// Load artifacts created in one run, including one-shot runs without a
+    /// persisted conversation transcript. The access context must be supplied
+    /// by the trusted host and must identify the principal and run.
+    pub async fn list_created_by_run(
+        &self,
+        access: &ArtifactAccessContext,
+    ) -> Result<Vec<Artifact>, ArtifactError> {
+        let run_id = access.run_id.ok_or(ArtifactError::InvalidScope)?;
+        if access.principal_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "principal_id must not be empty".into(),
+            ));
+        }
+        let connection = self.connection.lock().await;
+        let mut statement = connection
+            .prepare(
+                "SELECT artifact_json, expires_at FROM artifacts
+                 WHERE owner_id = ?1
+                   AND json_extract(artifact_json, '$.metadata.provenance.run_id') = ?2
+                 ORDER BY created_at ASC
+                 LIMIT 16",
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map(params![access.principal_id, run_id.to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let mut artifacts = Vec::new();
+        for row in rows {
+            let (json, expires_at) = row.map_err(|_| ArtifactError::StoreUnavailable)?;
+            if expires_at
+                .as_deref()
+                .map(parse_expiry)
+                .transpose()?
+                .is_some_and(|expires_at| expires_at <= Utc::now())
+            {
+                continue;
+            }
+            let artifact: Artifact =
+                serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
+            // The run ID comes from trusted provenance, never model input.
+            // This intentionally includes conversation-scoped artifacts created
+            // by a temporary one-shot conversation that has since been deleted.
+            if artifact.metadata.owner_id != access.principal_id {
+                return Err(ArtifactError::AccessDenied);
+            }
+            if artifact.metadata.provenance.run_id == Some(run_id)
+                && artifact.metadata.validation == agent_runtime::ArtifactValidation::Validated
+            {
+                artifacts.push(artifact);
+            }
+            if artifacts.len() == 16 {
+                break;
+            }
+        }
+        Ok(artifacts)
+    }
+
     /// Open or create an artifact database at the supplied path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
         let connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -426,6 +485,44 @@ mod tests {
             expires_at: None,
             value: json!({"datetime":"2026-12-02T09:30:00+01:00","secret":"payload"}),
         }
+    }
+
+    #[tokio::test]
+    async fn lists_only_validated_artifacts_created_by_the_exact_run() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let conversation_scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        };
+        let validated = store
+            .create(&owner, new_artifact(conversation_scope.clone()))
+            .await
+            .unwrap();
+
+        let mut unverified = new_artifact(conversation_scope.clone());
+        unverified.validation = ArtifactValidation::Unverified;
+        store.create(&owner, unverified).await.unwrap();
+
+        let mut other_run = new_artifact(conversation_scope);
+        other_run.provenance.run_id = Some(Uuid::from_u128(2));
+        store.create(&owner, other_run).await.unwrap();
+
+        // The temporary conversation may already be gone when this API is called.
+        let run_access = ArtifactAccessContext {
+            conversation_id: None,
+            ..owner.clone()
+        };
+        let listed = store.list_created_by_run(&run_access).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].reference(), validated.reference);
+
+        let mut another_run_access = run_access;
+        another_run_access.run_id = Some(Uuid::from_u128(2));
+        let other_run_artifacts = store
+            .list_created_by_run(&another_run_access)
+            .await
+            .unwrap();
+        assert_eq!(other_run_artifacts.len(), 1);
     }
 
     #[tokio::test]
