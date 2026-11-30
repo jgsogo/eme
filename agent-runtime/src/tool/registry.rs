@@ -90,8 +90,7 @@ impl ToolRegistry {
 
     /// Returns whether an executable implementation is registered for the given name.
     pub fn contains(&self, name: &str) -> bool {
-        self.tools.contains_key(name)
-            || name == "artifact.inspect"
+        self.tools.contains_key(name) || name == "artifact.inspect"
     }
 
     pub fn definition(&self, name: &str) -> Option<ToolDefinition> {
@@ -524,8 +523,7 @@ mod registration_tests {
     async fn tools_without_authenticated_principal_do_not_receive_artifact_access() {
         use agent_artifacts::InMemoryArtifactStore;
 
-        let mut registry =
-            ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry
             .register(
                 ToolDefinition {
