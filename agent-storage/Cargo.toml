@@ -16,6 +16,6 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 rusqlite = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
 ring = "0.17.14"
-tracing = { workspace = true }

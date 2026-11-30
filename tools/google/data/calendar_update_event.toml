@@ -1,5 +1,5 @@
 name = "google.update_event"
-description = "Update an existing event in a connected Google Calendar when the authenticated EME user has write access."
+description = "Update an existing event in a connected Google Calendar. Use resolved datetime artifact references when changing its time."
 [parameters]
 type = "object"
 additionalProperties = false
@@ -24,11 +24,37 @@ description = "Optional replacement event description."
 type = "string"
 maxLength = 1024
 description = "Optional replacement event location."
-[parameters.properties.start]
+[parameters.properties.start_artifact]
+type = "object"
+description = "ArtifactRef returned by common.datetime.parse_datetime for the new event start."
+required = ["id", "type_id", "schema_version", "revision"]
+additionalProperties = false
+[parameters.properties.start_artifact.properties.id]
 type = "string"
-format = "date-time"
-description = "Optional new start as an RFC 3339 timestamp with timezone; provide together with end."
-[parameters.properties.end]
+format = "uuid"
+[parameters.properties.start_artifact.properties.type_id]
 type = "string"
-format = "date-time"
-description = "Optional new end as an RFC 3339 timestamp with timezone; provide together with start."
+const = "temporal.resolved_datetime"
+[parameters.properties.start_artifact.properties.schema_version]
+type = "integer"
+const = 1
+[parameters.properties.start_artifact.properties.revision]
+type = "integer"
+minimum = 1
+[parameters.properties.end_artifact]
+type = "object"
+description = "ArtifactRef returned by common.datetime.parse_datetime for the new event end."
+required = ["id", "type_id", "schema_version", "revision"]
+additionalProperties = false
+[parameters.properties.end_artifact.properties.id]
+type = "string"
+format = "uuid"
+[parameters.properties.end_artifact.properties.type_id]
+type = "string"
+const = "temporal.resolved_datetime"
+[parameters.properties.end_artifact.properties.schema_version]
+type = "integer"
+const = 1
+[parameters.properties.end_artifact.properties.revision]
+type = "integer"
+minimum = 1

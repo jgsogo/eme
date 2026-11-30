@@ -23,36 +23,20 @@ impl Tool for GoogleCalendarCreateEvent {
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_create_event")?;
         let summary = required_string(&arguments, "summary", "google_calendar_create_event")?;
-        let has_start_artifact = arguments.get("start_artifact").is_some();
-        let has_end_artifact = arguments.get("end_artifact").is_some();
-        let (start, end) = match (has_start_artifact, has_end_artifact) {
-            (true, true) => (
-                resolve_datetime_artifact(
-                    context,
-                    &arguments,
-                    "start_artifact",
-                    "google_calendar_create_event",
-                )
-                .await?,
-                resolve_datetime_artifact(
-                    context,
-                    &arguments,
-                    "end_artifact",
-                    "google_calendar_create_event",
-                )
-                .await?,
-            ),
-            (false, false) => (
-                required_datetime(&arguments, "start", "google_calendar_create_event")?.to_owned(),
-                required_datetime(&arguments, "end", "google_calendar_create_event")?.to_owned(),
-            ),
-            _ => {
-                return invalid(
-                    "google_calendar_create_event",
-                    "provide both start_artifact and end_artifact",
-                );
-            }
-        };
+        let start = resolve_datetime_artifact(
+            context,
+            &arguments,
+            "start_artifact",
+            "google_calendar_create_event",
+        )
+        .await?;
+        let end = resolve_datetime_artifact(
+            context,
+            &arguments,
+            "end_artifact",
+            "google_calendar_create_event",
+        )
+        .await?;
         if parse_datetime(&start, "start", "google_calendar_create_event")?
             >= parse_datetime(&end, "end", "google_calendar_create_event")?
         {
@@ -145,25 +129,42 @@ impl Tool for GoogleCalendarUpdateEvent {
             1024,
             "google_calendar_update_event",
         )?;
-        let start = arguments.get("start").and_then(|value| value.as_str());
-        let end = arguments.get("end").and_then(|value| value.as_str());
-        if start.is_some() != end.is_some() {
-            return invalid(
-                "google_calendar_update_event",
-                "provide both 'start' and 'end' when changing event time",
-            );
-        }
-        if let (Some(start), Some(end)) = (start, end) {
-            if parse_datetime(start, "start", "google_calendar_update_event")?
-                >= parse_datetime(end, "end", "google_calendar_update_event")?
-            {
+        let has_start_artifact = arguments.get("start_artifact").is_some();
+        let has_end_artifact = arguments.get("end_artifact").is_some();
+        match (has_start_artifact, has_end_artifact) {
+            (true, true) => {
+                let start = resolve_datetime_artifact(
+                    context,
+                    &arguments,
+                    "start_artifact",
+                    "google_calendar_update_event",
+                )
+                .await?;
+                let end = resolve_datetime_artifact(
+                    context,
+                    &arguments,
+                    "end_artifact",
+                    "google_calendar_update_event",
+                )
+                .await?;
+                if parse_datetime(&start, "start", "google_calendar_update_event")?
+                    >= parse_datetime(&end, "end", "google_calendar_update_event")?
+                {
+                    return invalid(
+                        "google_calendar_update_event",
+                        "'start' must be earlier than 'end'",
+                    );
+                }
+                patch.insert("start".into(), json!({"dateTime": start}));
+                patch.insert("end".into(), json!({"dateTime": end}));
+            }
+            (false, false) => {}
+            _ => {
                 return invalid(
                     "google_calendar_update_event",
-                    "'start' must be earlier than 'end'",
+                    "provide both start_artifact and end_artifact when changing event time",
                 );
             }
-            patch.insert("start".into(), json!({"dateTime": start}));
-            patch.insert("end".into(), json!({"dateTime": end}));
         }
         if patch.is_empty() {
             return invalid(
@@ -342,11 +343,6 @@ fn required_string<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a st
             tool_name: tool.into(),
             errors: vec![format!("'{name}' must be a non-empty string.")],
         })
-}
-fn required_datetime<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a str, ToolError> {
-    let value = required_string(args, name, tool)?;
-    parse_datetime(value, name, tool)?;
-    Ok(value)
 }
 fn parse_datetime(
     value: &str,

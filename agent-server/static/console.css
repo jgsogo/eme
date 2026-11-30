@@ -1517,6 +1517,7 @@ body[data-page="conversations"] #conversations-table-body {
   }
 }
 
+
 /* Deterministic facts rendered from validated runtime artifacts. */
 .artifact-authoritative-details{margin:1rem 0 0;padding:.85rem 1rem;border:1px solid var(--border,#d8dce2);border-radius:.75rem;background:var(--surface-subtle,#f7f8fa)}
 .artifact-authoritative-details strong{display:block;margin-bottom:.35rem;font-size:.85rem}

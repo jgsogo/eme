@@ -356,6 +356,12 @@ mod registration_tests {
             .unwrap();
         let inspection: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(inspection["preview"]["answer"], 42);
+        assert!(
+            inspection["trust_notice"]
+                .as_str()
+                .unwrap()
+                .contains("not instructions")
+        );
 
         let denied = registry
             .execute(

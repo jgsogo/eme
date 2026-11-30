@@ -4,7 +4,8 @@ use std::{path::Path, sync::Arc};
 
 use agent_runtime::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, NewArtifact,
+    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore,
+    DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -13,9 +14,16 @@ use tokio::sync::Mutex;
 #[derive(Clone)]
 pub struct SqliteArtifactStore {
     connection: Arc<Mutex<Connection>>,
+    max_payload_bytes: usize,
 }
 
 impl SqliteArtifactStore {
+    /// Configure the maximum serialized artifact payload size accepted by this store.
+    pub fn with_max_payload_bytes(mut self, max_payload_bytes: usize) -> Self {
+        self.max_payload_bytes = max_payload_bytes;
+        self
+    }
+
     /// Delete artifacts in one exact owner/scope pair. This is intended for
     /// trusted lifecycle code after the owning conversation or run is removed.
     pub async fn delete_scope(
@@ -41,6 +49,28 @@ impl SqliteArtifactStore {
             scope_kind = kind,
             deleted_count = deleted,
             "artifact scope cleanup completed"
+        );
+        Ok(deleted)
+    }
+
+    /// Permanently remove every artifact owned by a deleted user account.
+    ///
+    /// This operation is reserved for trusted account-lifecycle code; owner IDs
+    /// must come from the authenticated identity store, never from model input.
+    pub async fn delete_owner(&self, owner_id: &str) -> Result<usize, ArtifactError> {
+        if owner_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "owner_id must not be empty".into(),
+            ));
+        }
+        let connection = self.connection.lock().await;
+        let deleted = connection
+            .execute("DELETE FROM artifacts WHERE owner_id = ?1", [owner_id])
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        tracing::info!(
+            audit_event = "artifact_owner_deleted",
+            deleted_count = deleted,
+            "artifacts removed for deleted owner"
         );
         Ok(deleted)
     }
@@ -94,6 +124,7 @@ impl SqliteArtifactStore {
         }
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
         })
     }
 
@@ -109,6 +140,7 @@ impl SqliteArtifactStore {
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
         })
     }
 }
@@ -207,12 +239,20 @@ impl ArtifactStore for SqliteArtifactStore {
         };
         let descriptor = artifact.descriptor();
         let (scope_kind, scope_id) = scope_parts(&artifact.metadata.scope);
+        let payload_bytes = serde_json::to_vec(&artifact.value)
+            .map_err(|_| ArtifactError::StoreUnavailable)?
+            .len();
+        if payload_bytes > self.max_payload_bytes {
+            return Err(ArtifactError::PayloadTooLarge {
+                max_bytes: self.max_payload_bytes,
+                actual_bytes: payload_bytes,
+            });
+        }
         let artifact_json =
             serde_json::to_string(&artifact).map_err(|_| ArtifactError::StoreUnavailable)?;
         let descriptor_json =
             serde_json::to_string(&descriptor).map_err(|_| ArtifactError::StoreUnavailable)?;
         let connection = self.connection.lock().await;
-        let payload_bytes = artifact_json.len();
         connection
             .execute(
                 "INSERT INTO artifacts (id, owner_id, scope_kind, scope_id, type_id, schema_version, revision, created_at, descriptor_json, artifact_json, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -512,6 +552,65 @@ mod tests {
             store.get(&owner, &descriptor.reference).await,
             Err(ArtifactError::NotFound)
         );
+    }
+
+    #[tokio::test]
+    async fn delete_owner_removes_only_that_owners_artifacts() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let descriptor = store
+            .create(
+                &owner,
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-1".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        let mut other = owner.clone();
+        other.principal_id = "user-2".into();
+        other.conversation_id = Some("conversation-2".into());
+        store
+            .create(
+                &other,
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-2".into(),
+                }),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(store.delete_owner("user-1").await.unwrap(), 1);
+        assert_eq!(
+            store.get(&owner, &descriptor.reference).await,
+            Err(ArtifactError::NotFound)
+        );
+        assert_eq!(store.delete_owner("user-2").await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn owner_deletion_rejects_an_empty_owner_identifier() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        assert!(matches!(
+            store.delete_owner(" ").await,
+            Err(ArtifactError::InvalidMetadata(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn rejects_payloads_over_the_configured_size_limit() {
+        let store = SqliteArtifactStore::open_in_memory()
+            .unwrap()
+            .with_max_payload_bytes(8);
+        let mut artifact = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        artifact.value = json!({"value": "payload larger than eight bytes"});
+        let error = store.create(&access(), artifact).await.unwrap_err();
+        assert!(matches!(
+            error,
+            ArtifactError::PayloadTooLarge { max_bytes: 8, .. }
+        ));
     }
 
     #[tokio::test]

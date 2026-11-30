@@ -1,5 +1,5 @@
 name="common.datetime.parse_datetime"
-description="Parse a date/time string, optionally using a chrono strftime format and IANA timezone."
+description="Resolve a date/time string into an authoritative temporal.resolved_datetime artifact. Returns a compact reference; use artifact.inspect for a bounded preview."
 [parameters]
 type="object"
 required=["value"]
