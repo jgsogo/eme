@@ -105,9 +105,7 @@ impl ToolRegistry {
             .values()
             .map(|tool| tool.definition.clone())
             .collect::<Vec<_>>();
-        {
-            definitions.push(artifact_inspect_definition());
-        }
+        definitions.push(artifact_inspect_definition());
         definitions
     }
 }
