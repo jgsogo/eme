@@ -181,8 +181,8 @@ async fn main() -> Result<()> {
     let notes_store = resolver.notes.clone();
     let books_store = resolver.books.clone();
     let artifact_store = Arc::clone(&resolver.artifact_store);
-    // Expiry is enforced on every read; this background task physically removes
-    // expired rows so the durable store does not grow indefinitely.
+    // Expiry is enforced on every read; this worker physically removes expired
+    // rows so the durable store does not grow indefinitely.
     let artifact_pruner = if args.artifact_prune_interval_secs == 0 {
         info!("artifact expiry pruning disabled");
         None
