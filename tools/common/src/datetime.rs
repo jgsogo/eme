@@ -137,18 +137,10 @@ impl Tool for ParseDateTime {
         let access = context.artifacts.as_ref().ok_or_else(|| {
             ToolError::Configuration("datetime parsing requires artifact storage".into())
         })?;
-        let scope = context
-            .conversation_id
-            .as_ref()
-            .map(|conversation_id| ArtifactScope::Conversation {
-                conversation_id: conversation_id.clone(),
-            })
-            .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }))
-            .ok_or_else(|| {
-                ToolError::Configuration(
-                    "datetime parsing requires a trusted conversation or run scope".into(),
-                )
-            })?;
+        let run_id = context.run_id.ok_or_else(|| {
+            ToolError::Configuration("datetime parsing requires a trusted run scope".into())
+        })?;
+        let scope = ArtifactScope::Run { run_id };
         let descriptor = access
             .create(NewArtifact {
                 type_id: "temporal.resolved_datetime".into(),
@@ -235,6 +227,7 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
+            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
 
@@ -254,5 +247,6 @@ mod tests {
             "temporal.resolved_datetime"
         );
         assert_eq!(result["artifact"]["validation"], "validated");
+        assert!(result["artifact"]["expires_at"].is_string());
     }
 }

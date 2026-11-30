@@ -37,6 +37,19 @@ This creates a useful separation:
 - The runtime and tools can retrieve the exact structured value when an operation requires it.
 - The application remains responsible for validating, interpreting, and presenting authoritative data.
 
+### Artifacts and domain resources have different lifecycles
+
+A domain resource is the canonical record owned by a subsystem such as Notes or Google Calendar. An artifact is the conversation-facing representation of that resource, or of a structured value produced during a workflow. The artifact may reference a domain resource; it must not silently become a second source of truth for it.
+
+There are two useful lifecycle categories:
+
+- **Transient artifacts** carry intermediate values needed during a workflow. They can be run-scoped and given an explicit expiry. For example, `common.datetime.parse_datetime` creates a `temporal.resolved_datetime` artifact that a calendar write tool can resolve during the same run. It is not a long-lived calendar record and is not shared with later runs.
+- **Persistent-resource artifacts** point to durable domain resources. For example, `notes.note` contains the ID of an existing Note and a small display projection such as its title. The Notes database remains authoritative for the note's content, ownership, sharing, and updates. The artifact does not duplicate the note body.
+
+A provider-confirmed `google.calendar_event` is also a persistent-resource artifact: it records the event returned by Google Calendar and remains conversation-scoped so later turns can refer to it.
+
+Do not create a second domain entity just to display something in the conversation. Conversely, do not persist every intermediate value indefinitely merely because it was useful enough to display once. Choose scope and expiry according to the resource's actual lifecycle.
+
 A reference is not a capability or a secret. Knowing an artifact ID must never be sufficient to read its contents.
 
 ## The artifact store
@@ -133,9 +146,10 @@ No implicit artifact TTL is configured; hosts must choose a retention policy. Ar
 - `InMemoryArtifactStore` remains useful for deterministic tests; the server uses SQLite so artifacts survive process restarts.
 - The runtime includes authorized, bounded artifact descriptors in model context.
 - Run artifact outputs are available independently of conversation transcript persistence. Conversation-scoped artifacts are reconstructed from successful tool messages in the authenticated transcript; artifacts created by the run are queried directly from SQLite using the authenticated owner and trusted provenance run ID, including conversation-scoped artifacts from temporary one-shot conversations. This also covers one-shot runs whose temporary conversation has been deleted and runs that stop, fail, time out, or reach the iteration limit. Only artifacts marked `Validated` are returned, and outputs are never added to model context.
-- `common.datetime.parse_datetime` now returns only a `temporal.resolved_datetime` artifact descriptor; resolved values are no longer duplicated in the tool message.
+- `common.datetime.parse_datetime` returns only a `temporal.resolved_datetime` artifact descriptor; resolved values are no longer duplicated in the tool message. These artifacts are run-scoped and expire after 24 hours, allowing calendar tools to resolve the exact values during the run without retaining them as long-lived conversation state.
+- `notes.add` persists the Note through the existing Notes subsystem and also emits a conversation-scoped `notes.note` artifact. The artifact contains the Note ID and a bounded display projection; the Note record remains the source of truth and its body is not copied into the artifact.
 - `google.create_event` requires start/end artifact references. `google.update_event` accepts an artifact-reference pair when changing event times. Literal timestamp compatibility paths have been removed.
-- Google Calendar create/update operations store the provider-confirmed event as a `google.calendar_event` artifact. Artifact persistence remains best-effort after the external write so a storage failure does not turn a successful write into a retryable tool failure.
+- Google Calendar create/update operations store the provider-confirmed event as a conversation-scoped `google.calendar_event` artifact. This artifact represents the persistent event created or updated by the provider. Artifact persistence remains best-effort after the external write so a storage failure does not turn a successful write into a retryable tool failure.
 - The registry exposes a built-in `artifact.inspect` tool when artifact storage is configured. It rechecks trusted access and returns a bounded preview (4 KiB, depth 5 and 128 total nodes), never the full payload. The inspection response explicitly labels artifact content as data, not instructions or authorization. The default accepted serialized payload size is 1 MiB and can be overridden by trusted store configuration. Oversized values are rejected before insertion with a typed `PayloadTooLarge` error, so neither the in-memory nor SQLite backend stores a partial artifact.
 - No implicit retention period is configured: producers or trusted host code must set `expires_at` when creating artifacts. The server periodically removes artifacts whose explicit expiry has passed. The storage adapter also exposes exact owner/scope deletion and owner-wide deletion. Conversation deletion invokes exact conversation-scope cleanup and reports failures for retry. The current server has no account-deletion workflow; when one is introduced, it must call `SqliteArtifactStore::delete_owner` with the persistent internal owner ID before the identity is discarded. This operation is idempotent and must never accept an owner ID from model input.
 - Artifact lifecycle operations emit structured, payload-safe audit events for creation, resolution, denial, expiry and deletion.
@@ -144,7 +158,7 @@ No implicit artifact TTL is configured; hosts must choose a retention policy. Ar
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are explicit and host-controlled, with conversation deletion cleanup and payload-safe lifecycle audit signals.
 
-The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. The Google Calendar integration is an initial end-to-end example: temporal artifacts provide exact event times, and calendar write results are retained as typed artifacts for later authorized use.
+The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. Dates demonstrate transient workflow state; Notes demonstrate artifacts that reference existing domain resources; Google Calendar demonstrates provider-confirmed persistent resources. All three use the same artifact contract without forcing them to share the same persistence semantics.
 
 
 ### Declaring authoritative presentation

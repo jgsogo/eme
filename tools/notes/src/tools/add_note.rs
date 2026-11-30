@@ -1,10 +1,11 @@
 //! Tool that creates a note for the authenticated user, optionally shared with a family.
 
+use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact};
 use agent_runtime::{Tool, ToolContext, ToolDefinition, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-use crate::{NewNote, NotesStore};
+use crate::{NewNote, Note, NotesStore};
 
 pub struct AddNote(NotesStore);
 
@@ -79,6 +80,61 @@ impl Tool for AddNote {
             })
             .await
             .map_err(|error| ToolError::Execution(error.to_string()))?;
-        serde_json::to_string(&note).map_err(|error| ToolError::Execution(error.to_string()))
+        // The Note remains the canonical persisted resource. The artifact is
+        // only a conversation-facing reference and bounded display projection.
+        let artifact = store_note_artifact(context, &note).await;
+        let mut response = json!({ "note": note });
+        if let Some(artifact) = artifact {
+            response["artifact"] = artifact;
+        }
+        serde_json::to_string(&response).map_err(|error| ToolError::Execution(error.to_string()))
+    }
+}
+
+
+/// Persist a conversation-scoped reference to the Note without copying its body.
+/// Artifact storage is best-effort: a failure must not make a successful note
+/// creation retryable, which could otherwise create duplicate notes.
+async fn store_note_artifact(context: &ToolContext, note: &Note) -> Option<Value> {
+    let access = context.artifacts.as_ref()?;
+    let scope = context
+        .conversation_id
+        .as_ref()
+        .map(|conversation_id| ArtifactScope::Conversation {
+            conversation_id: conversation_id.clone(),
+        })
+        .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }))?;
+
+    match access
+        .create(NewArtifact {
+            type_id: "notes.note".into(),
+            schema_version: 1,
+            description: format!("Saved note: {}", note.title),
+            scope,
+            provenance: ArtifactProvenance {
+                source: "notes.add".into(),
+                run_id: context.run_id,
+                parents: Vec::new(),
+            },
+            validation: ArtifactValidation::Validated,
+            expires_at: None,
+            value: json!({
+                "note_id": note.id,
+                "title": note.title,
+                "_presentation": {
+                    "title": "Note",
+                    "fields": [
+                        { "label": "Title", "path": "title" }
+                    ]
+                }
+            }),
+        })
+        .await
+    {
+        Ok(descriptor) => serde_json::to_value(descriptor).ok(),
+        Err(error) => {
+            tracing::warn!(%error, note_id = %note.id, "note was saved but its conversation artifact could not be created");
+            None
+        }
     }
 }
