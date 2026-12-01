@@ -318,7 +318,9 @@ async fn resolve_datetime_artifact(
         );
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Execution("artifact access is unavailable for this unauthenticated tool call".into())
+        ToolError::Execution(
+            "artifact access is unavailable for this unauthenticated tool call".into(),
+        )
     })?;
     let artifact = access
         .get(&reference)
