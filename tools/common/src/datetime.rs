@@ -141,12 +141,25 @@ pub(crate) fn validate_temporal_payload(
                 ));
             }
             timestamp("resolved_at")?;
-            if value.pointer("/interpretation/kind").and_then(Value::as_str).is_none() {
+            let interpretation_kind = value
+                .pointer("/interpretation/kind")
+                .and_then(Value::as_str);
+            if !matches!(interpretation_kind, Some("clock" | "parsed_expression")) {
                 return Err(ToolError::Execution(
-                    "temporal.resolved_datetime requires interpretation.kind".into(),
+                    "temporal.resolved_datetime requires a supported interpretation.kind".into(),
                 ));
             }
-            if value.get("original_expression").is_some()
+            tz(value
+                .pointer("/interpretation/timezone")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    ToolError::Execution(
+                        "temporal.resolved_datetime requires interpretation.timezone".into(),
+                    )
+                })?)?;
+            if value
+                .get("original_expression")
+                .is_some_and(|expression| !expression.is_null())
                 && string("original_expression").is_err()
             {
                 return Err(ToolError::Execution(
@@ -215,6 +228,7 @@ pub(crate) fn validate_temporal_payload(
             if to < from
                 || value.get("holidays").and_then(Value::as_array).is_none()
                 || string("country_code").is_err()
+                || !matches!(string("holiday_type")?, "public" | "school")
             {
                 return Err(ToolError::Execution(
                     "temporal.holidays payload is incomplete or has an invalid range".into(),
