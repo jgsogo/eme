@@ -1,0 +1,13 @@
+name = "common.datetime.parse_date"
+description = "Resolve a calendar date without assigning a time or timezone. Returns a temporal.resolved_date artifact; use this for calendar-date operations such as date metadata, holidays, and Meal Planner dates."
+
+[parameters]
+type = "object"
+required = ["value"]
+additionalProperties = false
+
+[parameters.properties.value]
+type = "string"
+
+[parameters.properties.format]
+type = "string"
