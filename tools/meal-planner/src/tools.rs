@@ -3,6 +3,7 @@ use crate::{
     MealArrangement, MealPlannerStore, MealType, MealWeekday, NewShoppingListItem, RecipeDraft,
     SchoolMenuDraft, ShoppingListItemUpdate, WeeklyPlanDraft,
 };
+use agent_artifacts::ArtifactRef;
 use agent_runtime::{Tool, ToolContext, ToolError, ToolRegistry};
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -99,6 +100,133 @@ fn encode(v: &impl serde::Serialize) -> Result<String, ToolError> {
 fn failure(e: impl std::fmt::Display) -> ToolError {
     ToolError::Execution(e.to_string())
 }
+
+const DATE_ARGUMENT_FIELDS: &[&str] = &[
+    "date",
+    "start_date",
+    "end_date",
+    "week_start",
+    "effective_from",
+    "effective_until",
+];
+
+fn collect_date_references(
+    value: &Value,
+    path: &mut Vec<String>,
+    references: &mut Vec<(Vec<String>, ArtifactRef)>,
+) -> Result<(), ToolError> {
+    match value {
+        Value::Object(object) => {
+            for (key, child) in object {
+                path.push(key.clone());
+                if DATE_ARGUMENT_FIELDS.contains(&key.as_str()) {
+                    if child.is_null()
+                        && matches!(key.as_str(), "effective_from" | "effective_until")
+                    {
+                        path.pop();
+                        continue;
+                    }
+                    let reference: ArtifactRef =
+                        serde_json::from_value(child.clone()).map_err(|error| {
+                            failure(format!(
+                                "'{key}' must be a temporal.resolved_datetime artifact reference: {error}"
+                            ))
+                        })?;
+                    if reference.type_id != "temporal.resolved_datetime" {
+                        return Err(failure(format!(
+                            "'{key}' must reference temporal.resolved_datetime"
+                        )));
+                    }
+                    references.push((path.clone(), reference));
+                } else {
+                    collect_date_references(child, path, references)?;
+                }
+                path.pop();
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                path.push(index.to_string());
+                collect_date_references(child, path, references)?;
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn set_json_path(root: &mut Value, path: &[String], replacement: Value) -> Result<(), ToolError> {
+    let mut current = root;
+    for segment in &path[..path.len() - 1] {
+        current = match current {
+            Value::Object(object) => object.get_mut(segment),
+            Value::Array(items) => segment
+                .parse::<usize>()
+                .ok()
+                .and_then(|index| items.get_mut(index)),
+            _ => None,
+        }
+        .ok_or_else(|| failure("date argument path changed while resolving artifacts"))?;
+    }
+    let last = path
+        .last()
+        .ok_or_else(|| failure("empty date argument path"))?;
+    match current {
+        Value::Object(object) => {
+            *object
+                .get_mut(last)
+                .ok_or_else(|| failure("date argument disappeared"))? = replacement;
+        }
+        Value::Array(items) => {
+            let index = last.parse::<usize>().map_err(failure)?;
+            *items
+                .get_mut(index)
+                .ok_or_else(|| failure("date argument disappeared"))? = replacement;
+        }
+        _ => return Err(failure("date argument path is not assignable")),
+    }
+    Ok(())
+}
+
+/// Resolve model-facing date references before decoding domain DTOs. The Meal
+/// Planner continues to persist plain dates as canonical domain state.
+async fn resolve_date_fields(ctx: &ToolContext, mut arguments: Value) -> Result<Value, ToolError> {
+    let mut references = Vec::new();
+    collect_date_references(&arguments, &mut Vec::new(), &mut references)?;
+    if references.is_empty() {
+        return Ok(arguments);
+    }
+    let access = ctx.artifacts.as_ref().ok_or_else(|| {
+        failure("Meal Planner date arguments require authenticated scoped artifact access")
+    })?;
+    for (path, reference) in references {
+        let artifact = access.get(&reference).await.map_err(failure)?;
+        let date = artifact
+            .value
+            .get("date")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                artifact
+                    .value
+                    .get("datetime")
+                    .and_then(Value::as_str)
+                    .filter(|value| value.len() >= 10)
+                    .map(|value| &value[..10])
+            })
+            .ok_or_else(|| {
+                failure("temporal.resolved_datetime artifact does not contain a date")
+            })?;
+        let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|error| {
+            failure(format!(
+                "temporal artifact contains an invalid date: {error}"
+            ))
+        })?;
+        set_json_path(&mut arguments, &path, Value::String(date.to_string()))?;
+    }
+    Ok(arguments)
+}
+
 fn ensure_shopping_list_family(
     store: &MealPlannerStore,
     list_id: i64,
@@ -178,6 +306,7 @@ struct ItemArgs {
 impl Tool for MealTool {
     async fn execute(&self, ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let (owner, family) = scope(ctx)?;
+        let args = resolve_date_fields(ctx, args).await?;
         sync_family_members(ctx, &self.store, &family)?;
         let families = vec![family.clone()];
         match self.action {
@@ -653,5 +782,66 @@ mod tests {
         }
         assert!(!r.contains("meals.plan.validate"));
         assert!(!r.contains("meals.plan.confirm"));
+    }
+
+    #[test]
+    fn date_arguments_require_resolved_datetime_artifacts() {
+        let reference = serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "type_id": "temporal.resolved_datetime",
+            "schema_version": 1,
+            "revision": 1
+        });
+        let arguments = serde_json::json!({
+            "week_start": reference.clone(),
+            "assignments": [{"date": reference}]
+        });
+        let mut references = Vec::new();
+        collect_date_references(&arguments, &mut Vec::new(), &mut references).unwrap();
+
+        let mut paths = references
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                vec!["assignments", "0", "date"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                vec!["week_start"].into_iter().map(str::to_owned).collect(),
+            ]
+        );
+    }
+
+    #[test]
+    fn date_arguments_reject_raw_strings_and_wrong_artifact_types() {
+        let mut references = Vec::new();
+        assert!(
+            collect_date_references(
+                &serde_json::json!({"date": "2026-12-04"}),
+                &mut Vec::new(),
+                &mut references
+            )
+            .is_err()
+        );
+
+        assert!(
+            collect_date_references(
+                &serde_json::json!({
+                    "date": {
+                        "id": "00000000-0000-0000-0000-000000000001",
+                        "type_id": "google.calendar_event",
+                        "schema_version": 1,
+                        "revision": 1
+                    }
+                }),
+                &mut Vec::new(),
+                &mut references
+            )
+            .is_err()
+        );
     }
 }
