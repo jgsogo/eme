@@ -561,8 +561,8 @@ pub fn register_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use agent_artifacts::InMemoryArtifactStore;
+    use std::sync::Arc;
     #[test]
     fn meal_tools_require_an_explicit_family_context() {
         let mut context = ToolContext::new("user-1");
