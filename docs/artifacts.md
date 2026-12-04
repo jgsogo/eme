@@ -159,7 +159,7 @@ No implicit artifact TTL is configured; hosts must choose a retention policy. Ar
 
 Durable storage is implemented behind the store contract in `agent-storage`; the runtime remains database-independent. Retention and deletion semantics are explicit and host-controlled, with conversation deletion cleanup and payload-safe lifecycle audit signals.
 
-The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. Dates demonstrate transient workflow state; Notes demonstrate artifacts that reference existing domain resources; Google Calendar demonstrates provider-confirmed persistent resources. All three use the same artifact contract without forcing them to share the same persistence semantics.
+The design goal is to make structured data a first-class part of agent execution while keeping the model's role, the runtime's authority, and the storage lifecycle clearly separated. Resolved dates demonstrate reusable conversation context; Notes demonstrate artifacts that reference existing domain resources; Google Calendar demonstrates provider-confirmed persistent resources. All three use the same artifact contract without forcing them to share the same persistence semantics.
 
 
 ### Declaring authoritative presentation
