@@ -976,4 +976,84 @@ impl Tool for ParseDate {
         assert!(result.is_err());
     }
 
+
+    #[tokio::test]
+    async fn parsed_date_is_created_as_a_validated_date_artifact() {
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_date".into(),
+                    description: "Parse a calendar date".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDate,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(uuid::Uuid::new_v4()),
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(&context, "parse_date", json!({"value": "2026-12-04"}))
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            result["artifact"]["reference"]["type_id"],
+            "temporal.resolved_date"
+        );
+        assert_eq!(result["artifact"]["validation"], "validated");
+    }
+
+    #[tokio::test]
+    async fn date_only_operations_reject_datetime_artifacts() {
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDateTime,
+            )
+            .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "get_date_info".into(),
+                    description: "Get date metadata".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                GetDateInfo,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(uuid::Uuid::new_v4()),
+            ..ToolContext::default()
+        };
+        let parsed = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value": "2026-12-04T10:00:00Z"}),
+            )
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&parsed).unwrap();
+        let result = registry
+            .execute(
+                &context,
+                "get_date_info",
+                json!({"date": parsed["artifact"]["reference"]}),
+            )
+            .await;
+        assert!(result.is_err());
+    }
+
 }
