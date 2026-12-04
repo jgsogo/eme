@@ -590,6 +590,7 @@ impl Tool for ParseDate {
                 "original_expression": expression,
                 "resolved_at": Utc::now().to_rfc3339()
             }),
-        ).await
+        )
+        .await
     }
 }
