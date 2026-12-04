@@ -74,7 +74,6 @@ pub(crate) async fn artifact_output_with_parents(
     output(json!({ "artifact": descriptor }))
 }
 
-
 /// Validate the versioned payload contract before a temporal artifact is trusted.
 pub(crate) fn validate_temporal_payload(
     type_id: &str,
@@ -124,15 +123,16 @@ pub(crate) fn validate_temporal_payload(
         }
         "temporal.resolved_datetime" => {
             let datetime = DateTime::parse_from_rfc3339(string("datetime")?).map_err(|error| {
-                ToolError::Execution(format!("invalid temporal.resolved_datetime datetime: {error}"))
+                ToolError::Execution(format!(
+                    "invalid temporal.resolved_datetime datetime: {error}"
+                ))
             })?;
             let timezone = tz(string("timezone")?)?;
             let local = datetime.with_timezone(&timezone);
             if string("date")? != local.date_naive().to_string()
                 || string("utc_offset")? != local.offset().to_string()
                 || string("abbreviation")? != local.format("%Z").to_string()
-                || value.get("unix_timestamp").and_then(Value::as_i64)
-                    != Some(datetime.timestamp())
+                || value.get("unix_timestamp").and_then(Value::as_i64) != Some(datetime.timestamp())
                 || value.get("unix_timestamp_millis").and_then(Value::as_i64)
                     != Some(datetime.timestamp_millis())
             {
@@ -175,15 +175,22 @@ pub(crate) fn validate_temporal_payload(
                 || value.get("absolute_seconds").and_then(Value::as_u64)
                     != Some(seconds.unsigned_abs())
                 || value.get("calendar_days").and_then(Value::as_i64)
-                    != Some(end.date_naive().signed_duration_since(start.date_naive()).num_days())
+                    != Some(
+                        end.date_naive()
+                            .signed_duration_since(start.date_naive())
+                            .num_days(),
+                    )
             {
                 return Err(ToolError::Execution(
                     "temporal.date_difference fields are inconsistent".into(),
                 ));
             }
-            let days = value.get("difference_days").and_then(Value::as_f64).ok_or_else(|| {
-                ToolError::Execution("temporal.date_difference requires difference_days".into())
-            })?;
+            let days = value
+                .get("difference_days")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| {
+                    ToolError::Execution("temporal.date_difference requires difference_days".into())
+                })?;
             if (days - seconds as f64 / 86_400.0).abs() > f64::EPSILON {
                 return Err(ToolError::Execution(
                     "temporal.date_difference difference_days is inconsistent".into(),
@@ -210,8 +217,7 @@ pub(crate) fn validate_temporal_payload(
                 || value.get("iso_week_year").and_then(Value::as_i64) != Some(week.year() as i64)
                 || value.get("month").and_then(Value::as_u64) != Some(value_date.month() as u64)
                 || string("month_name")? != value_date.format("%B").to_string()
-                || value.get("days_in_month").and_then(Value::as_i64)
-                    != Some(days_in_month as i64)
+                || value.get("days_in_month").and_then(Value::as_i64) != Some(days_in_month as i64)
                 || value.get("year").and_then(Value::as_i64) != Some(value_date.year() as i64)
                 || value.get("leap_year").and_then(Value::as_bool) != Some(leap)
                 || value.get("days_in_year").and_then(Value::as_u64)
@@ -418,12 +424,10 @@ impl Tool for CurrentDateTime {
 #[async_trait]
 impl Tool for GetTimezone {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
-        let timezone = tz(
-            arguments
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or("UTC"),
-        )?;
+        let timezone = tz(arguments
+            .get("timezone")
+            .and_then(Value::as_str)
+            .unwrap_or("UTC"))?;
         let now = Utc::now().with_timezone(&timezone);
         artifact_output(
             context,
@@ -462,9 +466,7 @@ impl Tool for ConvertTimezone {
             .get(&parent)
             .await
             .map_err(|error| {
-                ToolError::Execution(format!(
-                    "cannot access source datetime artifact: {error}"
-                ))
+                ToolError::Execution(format!("cannot access source datetime artifact: {error}"))
             })?;
         let derived_at = Utc::now().to_rfc3339();
         artifact_output_with_parents(
@@ -664,7 +666,11 @@ mod tests {
             } else {
                 "UTC"
             };
-            let parser = if name == "date_info" { "parse_date" } else { "parse_datetime" };
+            let parser = if name == "date_info" {
+                "parse_date"
+            } else {
+                "parse_datetime"
+            };
             let parser_arguments = if name == "date_info" {
                 json!({"value": raw})
             } else {
@@ -843,11 +849,15 @@ impl Tool for ParseDate {
         let expression = req(&arguments, "value")?;
         let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
             NaiveDate::parse_from_str(expression, format).map_err(|error| {
-                ToolError::Execution(format!("cannot parse '{expression}' with '{format}': {error}"))
+                ToolError::Execution(format!(
+                    "cannot parse '{expression}' with '{format}': {error}"
+                ))
             })?
         } else {
             NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
-                ToolError::Execution(format!("invalid date '{expression}'; expected YYYY-MM-DD: {error}"))
+                ToolError::Execution(format!(
+                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
+                ))
             })?
         };
         artifact_output(
@@ -975,7 +985,6 @@ impl Tool for ParseDate {
             .await;
         assert!(result.is_err());
     }
-
 
     #[tokio::test]
     async fn parsed_date_is_created_as_a_validated_date_artifact() {
