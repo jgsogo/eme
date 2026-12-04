@@ -258,6 +258,16 @@ pub(crate) async fn resolve_datetime_artifact(
     let artifact = access.get(&reference).await.map_err(|error| {
         ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
     })?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(ToolError::Execution(format!(
+            "'{name}' artifact is not validated"
+        )));
+    }
+    validate_temporal_payload(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )?;
     let datetime = artifact
         .value
         .get("datetime")
@@ -306,6 +316,16 @@ pub(crate) async fn resolve_date_artifact(
     let artifact = access.get(&reference).await.map_err(|error| {
         ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
     })?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(ToolError::Execution(format!(
+            "'{name}' artifact is not validated"
+        )));
+    }
+    validate_temporal_payload(
+        "temporal.resolved_date",
+        reference.schema_version,
+        &artifact.value,
+    )?;
     let date = artifact
         .value
         .get("date")
