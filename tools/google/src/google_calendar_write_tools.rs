@@ -275,9 +275,28 @@ async fn store_calendar_event_artifact(
         format!("google.calendar.{operation}_event"),
         parents,
         json!({ "calendar_id": calendar_id, "event": event }),
-    ).await.map_err(|error| ToolError::Execution(format!(
-        "Google Calendar {operation} succeeded, but its artifact could not be persisted: {error}. Do not retry the calendar write without checking the provider."
-    )))
+    )
+    .await
+    .map_err(|error| {
+        let event_id = event.get("id").and_then(Value::as_str).unwrap_or("unknown");
+        ToolError::Execution(calendar_artifact_persistence_error(
+            operation,
+            calendar_id,
+            event_id,
+            &error.to_string(),
+        ))
+    })
+}
+
+fn calendar_artifact_persistence_error(
+    operation: &str,
+    calendar_id: &str,
+    event_id: &str,
+    error: &str,
+) -> String {
+    format!(
+        "Google Calendar {operation} succeeded, but its artifact could not be persisted ({error}). The provider event already exists: calendar_id={calendar_id}, event_id={event_id}. Do not retry this write; reconcile or retrieve this provider event and recreate its artifact."
+    )
 }
 
 fn required_string<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a str, ToolError> {
@@ -354,6 +373,20 @@ mod tests {
         assert!(parse_datetime("2026-11-18T10:00:00", "start", "tool").is_err());
         assert!(parse_datetime("2026-11-18T10:00:00+01:00", "start", "tool").is_ok());
     }
+    #[test]
+    fn artifact_persistence_failure_identifies_the_completed_provider_write() {
+        let message = calendar_artifact_persistence_error(
+            "create",
+            "calendar-123",
+            "event-456",
+            "database unavailable",
+        );
+        assert!(message.contains("calendar_id=calendar-123"));
+        assert!(message.contains("event_id=event-456"));
+        assert!(message.contains("Do not retry this write"));
+        assert!(message.contains("recreate its artifact"));
+    }
+
     #[test]
     fn event_response_exposes_only_safe_fields() {
         let event = public_event(
