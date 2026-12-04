@@ -7,8 +7,16 @@ required = ["datetime", "to_timezone"]
 additionalProperties = false
 [parameters.properties.datetime]
 type = "object"
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.datetime.properties.id]
+type = "string"
+[parameters.properties.datetime.properties.type_id]
+type = "string"
+[parameters.properties.datetime.properties.schema_version]
+type = "integer"
+[parameters.properties.datetime.properties.revision]
+type = "integer"
 description = "Artifact reference to temporal.resolved_datetime."
-[parameters.properties.datetime.required]
 type = "array"
 items = { type = "string" }
 [parameters.properties.to_timezone]
