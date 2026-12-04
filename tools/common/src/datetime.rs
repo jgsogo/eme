@@ -840,41 +840,6 @@ mod tests {
         let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
-}
-#[async_trait]
-impl Tool for ParseDate {
-    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
-        let expression = req(&arguments, "value")?;
-        let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
-            NaiveDate::parse_from_str(expression, format).map_err(|error| {
-                ToolError::Execution(format!(
-                    "cannot parse '{expression}' with '{format}': {error}"
-                ))
-            })?
-        } else {
-            NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
-                ToolError::Execution(format!(
-                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
-                ))
-            })?
-        };
-        artifact_output(
-            context,
-            "temporal.resolved_date",
-            "Resolved calendar date",
-            json!({
-                "date": date.to_string(),
-                "original_expression": expression,
-                "resolved_at": Utc::now().to_rfc3339(),
-                "interpretation": {
-                    "kind": "parsed_date",
-                    "original_expression": expression
-                }
-            }),
-        )
-        .await
-    }
-
     #[test]
     fn date_artifact_schema_rejects_malformed_payloads() {
         let valid = json!({
@@ -1059,4 +1024,39 @@ impl Tool for ParseDate {
             .await;
         assert!(result.is_err());
     }
+}
+#[async_trait]
+impl Tool for ParseDate {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        let expression = req(&arguments, "value")?;
+        let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
+            NaiveDate::parse_from_str(expression, format).map_err(|error| {
+                ToolError::Execution(format!(
+                    "cannot parse '{expression}' with '{format}': {error}"
+                ))
+            })?
+        } else {
+            NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
+                ToolError::Execution(format!(
+                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
+                ))
+            })?
+        };
+        artifact_output(
+            context,
+            "temporal.resolved_date",
+            "Resolved calendar date",
+            json!({
+                "date": date.to_string(),
+                "original_expression": expression,
+                "resolved_at": Utc::now().to_rfc3339(),
+                "interpretation": {
+                    "kind": "parsed_date",
+                    "original_expression": expression
+                }
+            }),
+        )
+        .await
+    }
+
 }
