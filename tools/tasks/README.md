@@ -10,7 +10,7 @@ name, the agent and prompt to execute, and exactly one scheduling mode:
 
 - `schedule`: a cron expression with seconds; optionally provide an IANA
   `timezone` (UTC is the default).
-- `at`: a one-time RFC3339 timestamp with an explicit UTC offset.
+- `at`: a one-time RFC3339 timestamp with an explicit UTC offset in persisted task state. The agent-facing `tasks.add` tool accepts a `temporal.resolved_datetime` artifact reference and resolves it before persistence.
 
 For example:
 
@@ -31,4 +31,6 @@ once: they are assigned to `telegram:118716073`, assigned a UUID, and rewritten
 to the canonical UUID filename. The same registry instance is shared by the
 tools and scheduler, so additions and removals take effect without restarting
 the server. Scheduled runs receive the task owner's identity in their
-`ToolContext`.
+`ToolContext`. Cron expressions and timezone configuration remain canonical
+scheduler state; only the one-time execution instant crosses the tool boundary
+as a reusable temporal artifact.
