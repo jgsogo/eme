@@ -1,7 +1,7 @@
 //! Public and school holiday data from OpenHolidays API.
 
-use agent_runtime::{Tool, ToolContext, ToolError};
 use crate::datetime::{artifact_output_with_parents, resolve_date_artifact};
+use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{Months, NaiveDate};
 use reqwest::Client;
