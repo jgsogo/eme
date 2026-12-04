@@ -37,7 +37,7 @@ pub(crate) async fn artifact_output(
         description: description.into(),
         scope,
         provenance: ArtifactProvenance {
-            source: "common.datetime".into(),
+            source: "common.temporal".into(),
             run_id: context.run_id,
             parents: Vec::new(),
         },
