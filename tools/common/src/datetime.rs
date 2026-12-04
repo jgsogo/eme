@@ -387,10 +387,17 @@ impl Tool for ParseDateTime {
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
                     "timezone": z.name(),
+                    "utc_offset": local.offset().to_string(),
+                    "abbreviation": local.format("%Z").to_string(),
                     "unix_timestamp": d.timestamp(),
                     "unix_timestamp_millis": d.timestamp_millis(),
                     "original_expression": s,
-                    "resolved_at": resolved_at
+                    "resolved_at": resolved_at,
+                    "interpretation": {
+                        "kind": "parsed_expression",
+                        "timezone": z.name(),
+                        "original_expression": s
+                    }
                 }),
             })
             .await
