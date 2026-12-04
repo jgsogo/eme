@@ -226,12 +226,10 @@ impl Tool for CurrentDateTime {
 #[async_trait]
 impl Tool for GetTimezone {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
-        let timezone = tz(
-            arguments
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or("UTC"),
-        )?;
+        let timezone = tz(arguments
+            .get("timezone")
+            .and_then(Value::as_str)
+            .unwrap_or("UTC"))?;
         let now = Utc::now().with_timezone(&timezone);
         artifact_output(
             context,
@@ -270,9 +268,7 @@ impl Tool for ConvertTimezone {
             .get(&parent)
             .await
             .map_err(|error| {
-                ToolError::Execution(format!(
-                    "cannot access source datetime artifact: {error}"
-                ))
+                ToolError::Execution(format!("cannot access source datetime artifact: {error}"))
             })?;
         let derived_at = Utc::now().to_rfc3339();
         artifact_output_with_parents(
@@ -472,7 +468,11 @@ mod tests {
             } else {
                 "UTC"
             };
-            let parser = if name == "date_info" { "parse_date" } else { "parse_datetime" };
+            let parser = if name == "date_info" {
+                "parse_date"
+            } else {
+                "parse_datetime"
+            };
             let parser_arguments = if name == "date_info" {
                 json!({"value": raw})
             } else {
@@ -651,11 +651,15 @@ impl Tool for ParseDate {
         let expression = req(&arguments, "value")?;
         let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
             NaiveDate::parse_from_str(expression, format).map_err(|error| {
-                ToolError::Execution(format!("cannot parse '{expression}' with '{format}': {error}"))
+                ToolError::Execution(format!(
+                    "cannot parse '{expression}' with '{format}': {error}"
+                ))
             })?
         } else {
             NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
-                ToolError::Execution(format!("invalid date '{expression}'; expected YYYY-MM-DD: {error}"))
+                ToolError::Execution(format!(
+                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
+                ))
             })?
         };
         artifact_output(
