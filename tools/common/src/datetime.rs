@@ -276,9 +276,9 @@ mod tests {
     #[tokio::test]
     async fn timezone_conversion() {
         let v = execute("convert", ConvertTimezone, json!({"datetime":"2026-01-15T12:00:00","from_timezone":"Europe/Madrid","to_timezone":"America/New_York"})).await;
-        assert_eq!(v["datetime"], "2026-01-15T12:00:00.000-05:00");
+        assert_eq!(v["datetime"], "2026-01-15T06:00:00.000-05:00");
         assert_eq!(v["timezone"], "America/New_York");
-        assert_eq!(v["unix_timestamp"], 1768496400);
+        assert_eq!(v["unix_timestamp"], 1768474800);
     }
     #[tokio::test]
     async fn leap_day_difference() {
