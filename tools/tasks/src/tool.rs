@@ -122,3 +122,133 @@ impl Tool for TaskRemove {
         output(json!({"removed": id}))
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_artifacts::{
+        ArtifactProvenance, ArtifactScope, InMemoryArtifactStore, NewArtifact,
+    };
+    use agent_runtime::{ToolDefinition, ToolDispatcher, ToolRegistry};
+    use chrono::{SecondsFormat, Utc};
+    use std::{fs, sync::Arc};
+    use uuid::Uuid;
+
+    struct SeedDatetimeArtifact;
+
+    #[async_trait]
+    impl Tool for SeedDatetimeArtifact {
+        async fn execute(
+            &self,
+            context: &ToolContext,
+            _arguments: Value,
+        ) -> Result<String, ToolError> {
+            let now = Utc::now() + chrono::Duration::hours(1);
+            let access = context.artifacts.as_ref().ok_or_else(|| {
+                ToolError::Configuration("artifact access is required".into())
+            })?;
+            let descriptor = access
+                .create(NewArtifact {
+                    type_id: "temporal.resolved_datetime".into(),
+                    schema_version: 1,
+                    description: "Test execution instant".into(),
+                    scope: ArtifactScope::Conversation {
+                        conversation_id: context.conversation_id.clone().unwrap(),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "tasks.test".into(),
+                        run_id: context.run_id,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: json!({
+                        "datetime": now.to_rfc3339_opts(SecondsFormat::Millis, true),
+                        "date": now.date_naive().to_string(),
+                        "timezone": "UTC",
+                        "utc_offset": "+00:00",
+                        "abbreviation": "UTC",
+                        "unix_timestamp": now.timestamp(),
+                        "unix_timestamp_millis": now.timestamp_millis(),
+                        "resolved_at": Utc::now().to_rfc3339(),
+                        "interpretation": { "kind": "clock", "timezone": "UTC" }
+                    }),
+                })
+                .await
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            serde_json::to_string(&json!({"artifact": descriptor}))
+                .map_err(|error| ToolError::Execution(error.to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn one_time_tasks_resolve_datetime_artifacts_before_persisting() {
+        let directory = std::env::temp_dir().join(format!("tasks-artifacts-{}", Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        let tasks = crate::TaskRegistry::load(&directory).unwrap();
+        tasks.validate_agents(["assistant".to_owned()]).unwrap();
+
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let mut registry = ToolRegistry::new(store);
+        registry
+            .register(
+                ToolDefinition {
+                    name: "seed_datetime".into(),
+                    description: "Seed test datetime".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                SeedDatetimeArtifact,
+            )
+            .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "tasks.add".into(),
+                    description: "Add task".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                TaskAdd(tasks.clone()),
+            )
+            .unwrap();
+
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            run_id: Some(Uuid::new_v4()),
+            ..ToolContext::default()
+        };
+        let seeded = registry
+            .execute(&context, "seed_datetime", json!({}))
+            .await
+            .unwrap();
+        let seeded: Value = serde_json::from_str(&seeded).unwrap();
+        let result = registry
+            .execute(
+                &context,
+                "tasks.add",
+                json!({
+                    "name": "one-time",
+                    "agent": "assistant",
+                    "prompt": "run the task",
+                    "at": seeded["artifact"]["reference"]
+                }),
+            )
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["task"]["name"], "one-time");
+        assert!(result["task"]["at"].is_string());
+        assert!(result["task"]["next_run"].is_string());
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_time_tasks_reject_raw_timestamps() {
+        let mut arguments = json!({"at": "2026-12-04T10:00:00Z"});
+        assert!(resolve_at_artifact(&ToolContext::default(), &mut arguments)
+            .await
+            .is_err());
+    }
+}
