@@ -313,22 +313,45 @@ mod tests {
 
     async fn execute<T: Tool + 'static>(name: &str, tool: T, arguments: Value) -> Value {
         let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
-        registry
-            .register(
-                ToolDefinition {
-                    name: name.into(),
-                    description: "Test temporal tool".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                tool,
-            )
-            .unwrap();
+        registry.register(
+            ToolDefinition {
+                name: "parse_datetime".into(),
+                description: "Parse a datetime".into(),
+                parameters: json!({"type": "object"}),
+            },
+            ParseDateTime,
+        ).unwrap();
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
             run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
+        let keys: &[&str] = match name {
+            "convert" => &["datetime"],
+            "difference" => &["start", "end"],
+            "date_info" => &["date"],
+            _ => &[],
+        };
+        for key in keys {
+            let raw = arguments[*key].as_str().expect("test supplies a raw date string").to_owned();
+            let timezone = if name == "convert" { "Europe/Madrid" } else { "UTC" };
+            let parsed = registry.execute(
+                &context,
+                "parse_datetime",
+                json!({"value": raw, "timezone": timezone}),
+            ).await.unwrap();
+            let parsed: Value = serde_json::from_str(&parsed).unwrap();
+            arguments[*key] = parsed["artifact"]["reference"].clone();
+        }
+        registry.register(
+            ToolDefinition {
+                name: name.into(),
+                description: "Test temporal tool".into(),
+                parameters: json!({"type": "object"}),
+            },
+            tool,
+        ).unwrap();
         let result = registry.execute(&context, name, arguments).await.unwrap();
         let result: Value = serde_json::from_str(&result).unwrap();
         let reference = result["artifact"]["reference"].clone();
