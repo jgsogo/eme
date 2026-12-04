@@ -394,7 +394,11 @@ mod tests {
             } else {
                 "UTC"
             };
-            let parser = if name == "date_info" { "parse_date" } else { "parse_datetime" };
+            let parser = if name == "date_info" {
+                "parse_date"
+            } else {
+                "parse_datetime"
+            };
             let parser_arguments = if name == "date_info" {
                 json!({"value": raw})
             } else {
@@ -566,11 +570,15 @@ impl Tool for ParseDate {
         let expression = req(&arguments, "value")?;
         let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
             NaiveDate::parse_from_str(expression, format).map_err(|error| {
-                ToolError::Execution(format!("cannot parse '{expression}' with '{format}': {error}"))
+                ToolError::Execution(format!(
+                    "cannot parse '{expression}' with '{format}': {error}"
+                ))
             })?
         } else {
             NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
-                ToolError::Execution(format!("invalid date '{expression}'; expected YYYY-MM-DD: {error}"))
+                ToolError::Execution(format!(
+                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
+                ))
             })?
         };
         artifact_output(
