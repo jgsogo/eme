@@ -1,6 +1,7 @@
 //! Public and school holiday data from OpenHolidays API.
 
 use agent_runtime::{Tool, ToolContext, ToolError};
+use crate::datetime::{artifact_output_with_parents, resolve_date_artifact};
 use async_trait::async_trait;
 use chrono::{Months, NaiveDate};
 use reqwest::Client;
@@ -64,8 +65,8 @@ impl Tool for GetHolidays {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let kind = HolidayKind::from_str(required_string(&arguments, "holiday_type")?)?;
         let country = required_string(&arguments, "country_code")?;
-        let from = parse_date(&arguments, "valid_from")?;
-        let to = parse_date(&arguments, "valid_to")?;
+        let (from, from_ref) = resolve_date_artifact(context, &arguments, "valid_from").await?;
+        let (to, to_ref) = resolve_date_artifact(context, &arguments, "valid_to").await?;
 
         if to < from {
             return Err(ToolError::Execution(
@@ -129,7 +130,7 @@ impl Tool for GetHolidays {
             ToolError::Execution(format!("invalid OpenHolidays API response: {error}"))
         })?;
 
-        crate::datetime::artifact_output(
+        artifact_output_with_parents(
             context,
             "temporal.holidays",
             "Public and school holidays for the requested period",
@@ -152,6 +153,7 @@ impl Tool for GetHolidays {
                 "language_code": language,
                 "holidays": holidays,
             }),
+            vec![from_ref, to_ref],
         )
         .await
     }
