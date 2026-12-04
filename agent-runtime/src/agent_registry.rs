@@ -251,7 +251,7 @@ tools = [
     }
 
     fn registered_tool() -> ToolRegistry {
-        let mut tools = ToolRegistry::new();
+        let mut tools = ToolRegistry::new(std::sync::Arc::new(agent_artifacts::InMemoryArtifactStore::new()));
         tools
             .register(
                 ToolDefinition {
@@ -279,7 +279,7 @@ tools = [
     #[test]
     fn reports_all_missing_references_together() {
         let (_directory, models, agents) = fixture(&["reasoning"], &["missing_tool"]);
-        let tools = ToolRegistry::new();
+        let tools = ToolRegistry::new(std::sync::Arc::new(agent_artifacts::InMemoryArtifactStore::new()));
         let error = agents.validate_references(&models, &tools).unwrap_err();
 
         let message = error.to_string();
