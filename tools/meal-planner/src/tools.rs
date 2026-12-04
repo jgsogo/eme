@@ -132,9 +132,9 @@ fn collect_date_references(
                                 "'{key}' must be a temporal.resolved_date artifact reference: {error}"
                             ))
                         })?;
-                    if reference.type_id != "temporal.resolved_datetime" {
+                    if reference.type_id != "temporal.resolved_date" {
                         return Err(failure(format!(
-                            "'{key}' must reference temporal.resolved_datetime"
+                            "'{key}' must reference temporal.resolved_date"
                         )));
                     }
                     references.push((path.clone(), reference));
