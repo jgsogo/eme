@@ -5,6 +5,7 @@ edition = "2024"
 description = "Media discovery and recommendation domain for the EME platform."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-runtime = { path = "../../agent-runtime" }
 agent-storage = { path = "../../agent-storage" }
 async-trait = { workspace = true }
