@@ -675,6 +675,7 @@ impl Tool for ParseDate {
                     "original_expression": expression
                 }
             }),
-        ).await
+        )
+        .await
     }
 }
