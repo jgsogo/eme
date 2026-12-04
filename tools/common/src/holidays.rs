@@ -61,7 +61,7 @@ pub struct GetHolidays;
 
 #[async_trait]
 impl Tool for GetHolidays {
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let kind = HolidayKind::from_str(required_string(&arguments, "holiday_type")?)?;
         let country = required_string(&arguments, "country_code")?;
         let from = parse_date(&arguments, "valid_from")?;
@@ -129,26 +129,30 @@ impl Tool for GetHolidays {
             ToolError::Execution(format!("invalid OpenHolidays API response: {error}"))
         })?;
 
-        serde_json::to_string_pretty(&json!({
-            "source": "OpenHolidays API",
-            "data_license": "Open Database License (ODbL)",
-            "holiday_type": match kind {
-                HolidayKind::Public => "public",
-                HolidayKind::School => "school",
-            },
-            "country_code": country,
-            "subdivision_code": optional_string(&arguments, "subdivision_code"),
-            "group_code": if kind == HolidayKind::School {
-                optional_string(&arguments, "group_code")
-            } else {
-                None
-            },
-            "valid_from": from,
-            "valid_to": to,
-            "language_code": language,
-            "holidays": holidays,
-        }))
-        .map_err(|error| ToolError::Execution(error.to_string()))
+        crate::datetime::artifact_output(
+            context,
+            "temporal.holidays",
+            "Public and school holidays for the requested period",
+            json!({
+                "source": "OpenHolidays API",
+                "data_license": "Open Database License (ODbL)",
+                "holiday_type": match kind {
+                    HolidayKind::Public => "public",
+                    HolidayKind::School => "school",
+                },
+                "country_code": country,
+                "subdivision_code": optional_string(&arguments, "subdivision_code"),
+                "group_code": if kind == HolidayKind::School {
+                    optional_string(&arguments, "group_code")
+                } else {
+                    None
+                },
+                "valid_from": from,
+                "valid_to": to,
+                "language_code": language,
+                "holidays": holidays,
+            }),
+        ).await
     }
 }
 
