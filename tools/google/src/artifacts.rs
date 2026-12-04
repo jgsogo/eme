@@ -83,6 +83,9 @@ pub(crate) async fn resolve_datetime_artifact(
         ToolError::Configuration("artifact access is unavailable for this unauthenticated tool call".into())
     })?;
     let artifact = access.get(&reference).await.map_err(|error| ToolError::Execution(error.to_string()))?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(invalid(tool, &format!("'{name}' artifact is not validated")));
+    }
     let datetime = artifact.value.get("datetime").and_then(Value::as_str)
         .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime value")))?
         .to_owned();
@@ -107,6 +110,9 @@ pub(crate) async fn resolve_calendar_event_artifact(
         ToolError::Configuration("artifact access is unavailable for this unauthenticated tool call".into())
     })?;
     let artifact = access.get(&reference).await.map_err(|error| ToolError::Execution(error.to_string()))?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(invalid(tool, &format!("'{name}' artifact is not validated")));
+    }
     let calendar_id = artifact.value.get("calendar_id").and_then(Value::as_str)
         .ok_or_else(|| ToolError::Execution("calendar event artifact has no calendar_id".into()))?.to_owned();
     let event_id = artifact.value.pointer("/event/id").and_then(Value::as_str)
