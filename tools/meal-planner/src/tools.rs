@@ -560,8 +560,8 @@ pub fn register_tools(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use super::*;
+    use std::sync::Arc;
     use agent_artifacts::InMemoryArtifactStore;
     #[test]
     fn meal_tools_require_an_explicit_family_context() {
