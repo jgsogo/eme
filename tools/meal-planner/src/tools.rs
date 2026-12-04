@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{error::Error, path::PathBuf};
+use std::{error::Error, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -561,6 +561,7 @@ pub fn register_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_artifacts::InMemoryArtifactStore;
     #[test]
     fn meal_tools_require_an_explicit_family_context() {
         let mut context = ToolContext::new("user-1");
@@ -618,7 +619,7 @@ mod tests {
 
     #[test]
     fn registers_explicit_resource_tools() {
-        let mut r = ToolRegistry::new();
+        let mut r = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_tools(&mut r, MealPlannerStore::open_in_memory().unwrap()).unwrap();
         for name in [
             "meals.recipe.create",
