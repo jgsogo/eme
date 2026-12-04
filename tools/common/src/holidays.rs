@@ -152,7 +152,8 @@ impl Tool for GetHolidays {
                 "language_code": language,
                 "holidays": holidays,
             }),
-        ).await
+        )
+        .await
     }
 }
 
