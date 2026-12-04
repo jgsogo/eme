@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use agent_artifacts::InMemoryArtifactStore;
 use agent_runtime::{
     Agent, AgentModel, AgentRuntime, AllowListPolicy, ModelError, ModelRequest, ModelTurn,
     ToolContext, ToolRegistry,
@@ -51,7 +52,7 @@ impl AgentRuntimeResolver for FixedResolver {
 fn executor() -> AgentRuntimeExecutor {
     let runtime = Arc::new(AgentRuntime::new(
         Arc::new(FixedModel),
-        Arc::new(ToolRegistry::new()),
+        Arc::new(ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()))),
         Arc::new(AllowListPolicy::new(Vec::<String>::new())),
     ));
 

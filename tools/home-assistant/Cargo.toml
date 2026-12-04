@@ -14,5 +14,6 @@ thiserror = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 tokio = { workspace = true }
 wiremock = { workspace = true }

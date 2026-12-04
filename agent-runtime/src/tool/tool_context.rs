@@ -31,6 +31,8 @@ pub struct ToolContext {
     /// Shared cancellation signal for the enclosing run.
     pub cancellation: Option<CancellationToken>,
     /// Scoped artifact access supplied by the runtime; never model-controlled.
+    /// It is absent for executions without an authenticated principal. The
+    /// registry's backing ArtifactStore itself is always present.
     pub artifacts: Option<ArtifactAccess>,
     /// Trusted checkpoint persistence capability supplied by the run coordinator.
     pub checkpoints: Option<CheckpointAccess>,

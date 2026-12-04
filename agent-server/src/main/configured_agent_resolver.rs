@@ -82,7 +82,7 @@ impl ConfiguredAgentResolver {
                 .context("opening SQLite artifact storage")?,
         );
         let artifact_store_for_tools: Arc<dyn ArtifactStore> = artifact_store.clone();
-        let mut tools = ToolRegistry::new().with_artifact_store(artifact_store_for_tools);
+        let mut tools = ToolRegistry::new(artifact_store_for_tools);
         let books = BookStore::open(data_dir.join("books.sqlite")).context("opening personal book collection")?;
         books_tool::register_tools(&mut tools, books.clone()).context("registering book collection tools")?;
         alexa_tool::register_tools(&mut tools).context("registering Alexa tools")?;

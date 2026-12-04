@@ -5,6 +5,7 @@ edition = "2024"
 description = "User-owned notes with optional family sharing and agent retrieval tools."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-runtime = { path = "../../agent-runtime" }
 agent-storage = { path = "../../agent-storage" }
 async-trait = { workspace = true }
@@ -13,5 +14,6 @@ rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }

@@ -1,5 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
+use agent_artifacts::InMemoryArtifactStore;
 use agent_runtime::{
     Agent, AgentRegistry, AgentRuntime, AllowListPolicy, CancellationToken, ModelAdapter,
     ToolContext, ToolRegistry,
@@ -14,7 +15,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
 
-    let mut tools = ToolRegistry::new();
+    let mut tools = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
     alexa_tool::register_tools(&mut tools).context("registering Alexa tools")?;
     telegram_tool::register_tools(&mut tools, None).context("registering Telegram tools")?;
     meteosource_tool::register_tools(&mut tools).context("registering Meteosource tools")?;

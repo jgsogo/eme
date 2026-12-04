@@ -935,8 +935,10 @@ fn display(error: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    use agent_artifacts::InMemoryArtifactStore;
     use agent_runtime::{FamilyContext, ToolDispatcher};
     use agent_storage::{FamilyId, UserId};
+    use std::sync::Arc;
 
     use super::*;
 
@@ -946,7 +948,7 @@ mod tests {
         let user_id = UserId::new();
         let services =
             MediaToolServices::new(store.clone(), MediaConfig::default(), None, None, None);
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_media_tools(&mut registry, services).unwrap();
         let context = ToolContext::new(user_id.to_string());
 
@@ -982,7 +984,7 @@ mod tests {
 
         let services =
             MediaToolServices::new(store.clone(), MediaConfig::default(), None, None, None);
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_media_tools(&mut registry, services).unwrap();
 
         for name in [
@@ -1123,7 +1125,7 @@ mod tests {
             Some(watchmode),
             None,
         );
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_media_tools(&mut registry, services).unwrap();
         let context = ToolContext {
             user_id: Some(UserId::new().to_string()),
@@ -1170,7 +1172,7 @@ mod tests {
         store.save_profile(&profile).await.unwrap();
         let services =
             MediaToolServices::new(store.clone(), MediaConfig::default(), None, None, None);
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_media_tools(&mut registry, services).unwrap();
         let context = ToolContext {
             user_id: Some(user_id.to_string()),

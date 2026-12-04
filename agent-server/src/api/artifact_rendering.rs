@@ -227,6 +227,27 @@ mod tests {
     }
 
     #[test]
+    fn renders_note_artifact_as_a_reference_to_the_persisted_note() {
+        let artifact = artifact(
+            "notes.note",
+            serde_json::json!({
+                "note_id": "note-123",
+                "title": "Science museum",
+                "_presentation": {
+                    "title": "Note",
+                    "fields": [
+                        {"label": "Title", "path": "title"}
+                    ]
+                }
+            }),
+        );
+        assert_eq!(
+            render(&artifact).as_deref(),
+            Some("Note — Title: Science museum")
+        );
+    }
+
+    #[test]
     fn does_not_render_unvalidated_or_unknown_artifacts() {
         let mut artifact = artifact(
             "temporal.resolved_datetime",

@@ -318,7 +318,9 @@ async fn resolve_datetime_artifact(
         );
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Execution("artifact access is not configured for this tool call".into())
+        ToolError::Execution(
+            "artifact access is unavailable for this unauthenticated tool call".into(),
+        )
     })?;
     let artifact = access
         .get(&reference)
@@ -471,7 +473,7 @@ mod artifact_tests {
     #[tokio::test]
     async fn calendar_write_result_is_stored_as_a_scoped_artifact() {
         let store = Arc::new(InMemoryArtifactStore::new());
-        let mut registry = ToolRegistry::new().with_artifact_store(store.clone());
+        let mut registry = ToolRegistry::new(store.clone());
         registry
             .register(
                 ToolDefinition {
@@ -549,7 +551,7 @@ mod artifact_tests {
             .await
             .unwrap();
 
-        let mut registry = ToolRegistry::new().with_artifact_store(store);
+        let mut registry = ToolRegistry::new(store);
         registry
             .register(
                 ToolDefinition {

@@ -135,20 +135,28 @@ impl Tool for ParseDateTime {
         // Artifact references are the sole output contract: exact values stay in
         // the store and are resolved by trusted consumers or bounded inspection.
         let access = context.artifacts.as_ref().ok_or_else(|| {
-            ToolError::Configuration("datetime parsing requires artifact storage".into())
+            ToolError::Configuration(
+                "datetime parsing requires authenticated scoped artifact access".into(),
+            )
         })?;
-        let scope = context
-            .conversation_id
-            .as_ref()
-            .map(|conversation_id| ArtifactScope::Conversation {
-                conversation_id: conversation_id.clone(),
-            })
-            .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }))
-            .ok_or_else(|| {
+        let (scope, expires_at) = if let Some(conversation_id) = &context.conversation_id {
+            (
+                ArtifactScope::Conversation {
+                    conversation_id: conversation_id.clone(),
+                },
+                None,
+            )
+        } else {
+            let run_id = context.run_id.ok_or_else(|| {
                 ToolError::Configuration(
                     "datetime parsing requires a trusted conversation or run scope".into(),
                 )
             })?;
+            (
+                ArtifactScope::Run { run_id },
+                Some(Utc::now() + chrono::Duration::hours(24)),
+            )
+        };
         let descriptor = access
             .create(NewArtifact {
                 type_id: "temporal.resolved_datetime".into(),
@@ -161,7 +169,10 @@ impl Tool for ParseDateTime {
                     parents: Vec::new(),
                 },
                 validation: ArtifactValidation::Validated,
-                expires_at: None,
+                // A resolved date is conversation context: later turns must reuse
+                // the original interpretation instead of re-parsing a relative date.
+                // One-shot executions without a conversation remain run-scoped.
+                expires_at,
                 value: json!({
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
@@ -220,8 +231,8 @@ mod tests {
         use agent_runtime::{ToolDispatcher, ToolRegistry};
         use std::sync::Arc;
 
-        let mut registry =
-            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let mut registry = ToolRegistry::new(store.clone());
         registry
             .register(
                 agent_runtime::ToolDefinition {
@@ -235,6 +246,7 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
+            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
 
@@ -254,5 +266,57 @@ mod tests {
             "temporal.resolved_datetime"
         );
         assert_eq!(result["artifact"]["validation"], "validated");
+        assert!(result["artifact"]["expires_at"].is_null());
+
+        // The resolved value must remain available to a later run in the same
+        // conversation. Re-parsing a relative date in that later run could change it.
+        let reference: agent_artifacts::ArtifactRef =
+            serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
+        let later_run_inspection = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    conversation_id: Some("conversation-1".into()),
+                    run_id: Some(uuid::Uuid::new_v4()),
+                    ..ToolContext::default()
+                },
+                "artifact.inspect",
+                json!({"reference": reference}),
+            )
+            .await
+            .unwrap();
+        let later_run_inspection: Value = serde_json::from_str(&later_run_inspection).unwrap();
+        assert_eq!(later_run_inspection["preview"]["date"], "2026-12-02");
+
+        let one_shot_run_id = uuid::Uuid::new_v4();
+        let one_shot = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    run_id: Some(one_shot_run_id),
+                    ..ToolContext::default()
+                },
+                "parse_datetime",
+                json!({"value":"2026-12-03T10:00:00","timezone":"Europe/Madrid"}),
+            )
+            .await
+            .unwrap();
+        let one_shot: Value = serde_json::from_str(&one_shot).unwrap();
+        assert!(one_shot["artifact"]["expires_at"].is_string());
+
+        let one_shot_inspection = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    run_id: Some(one_shot_run_id),
+                    ..ToolContext::default()
+                },
+                "artifact.inspect",
+                json!({"reference": one_shot["artifact"]["reference"]}),
+            )
+            .await
+            .unwrap();
+        let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
+        assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
 }
