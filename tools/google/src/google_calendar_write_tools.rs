@@ -2,8 +2,8 @@
 use crate::{
     GoogleCalendarRuntimeConfig,
     artifacts::{
-        artifact_response, create_artifact, ensure_artifact_context, resolve_calendar_event_artifact,
-        resolve_datetime_artifact,
+        artifact_response, create_artifact, ensure_artifact_context,
+        resolve_calendar_event_artifact, resolve_datetime_artifact,
     },
     calendar::GoogleCalendarClient,
 };
@@ -30,11 +30,19 @@ impl Tool for GoogleCalendarCreateEvent {
             required_string(&arguments, "calendar_id", "google_calendar_create_event")?;
         let summary = required_string(&arguments, "summary", "google_calendar_create_event")?;
         let (start, start_ref) = resolve_datetime_artifact(
-            context, &arguments, "start_artifact", "google_calendar_create_event",
-        ).await?;
+            context,
+            &arguments,
+            "start_artifact",
+            "google_calendar_create_event",
+        )
+        .await?;
         let (end, end_ref) = resolve_datetime_artifact(
-            context, &arguments, "end_artifact", "google_calendar_create_event",
-        ).await?;
+            context,
+            &arguments,
+            "end_artifact",
+            "google_calendar_create_event",
+        )
+        .await?;
         if parse_datetime(&start, "start", "google_calendar_create_event")?
             >= parse_datetime(&end, "end", "google_calendar_create_event")?
         {
@@ -81,8 +89,13 @@ impl Tool for GoogleCalendarCreateEvent {
         );
         let event = public_event(created);
         let artifact = store_calendar_event_artifact(
-            context, &public_id, &event, "create", vec![start_ref, end_ref],
-        ).await?;
+            context,
+            &public_id,
+            &event,
+            "create",
+            vec![start_ref, end_ref],
+        )
+        .await?;
         artifact_response(artifact)
     }
 }
@@ -103,10 +116,17 @@ impl Tool for GoogleCalendarUpdateEvent {
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_update_event")?;
         let (artifact_calendar_id, event_id, event_ref) = resolve_calendar_event_artifact(
-            context, &arguments, "event_artifact", "google_calendar_update_event",
-        ).await?;
+            context,
+            &arguments,
+            "event_artifact",
+            "google_calendar_update_event",
+        )
+        .await?;
         if artifact_calendar_id != calendar_id {
-            return invalid("google_calendar_update_event", "'event_artifact' belongs to a different calendar");
+            return invalid(
+                "google_calendar_update_event",
+                "'event_artifact' belongs to a different calendar",
+            );
         }
         let mut patch = Map::new();
         add_optional_text(
@@ -136,11 +156,19 @@ impl Tool for GoogleCalendarUpdateEvent {
         match (has_start_artifact, has_end_artifact) {
             (true, true) => {
                 let (start, start_ref) = resolve_datetime_artifact(
-                    context, &arguments, "start_artifact", "google_calendar_update_event",
-                ).await?;
+                    context,
+                    &arguments,
+                    "start_artifact",
+                    "google_calendar_update_event",
+                )
+                .await?;
                 let (end, end_ref) = resolve_datetime_artifact(
-                    context, &arguments, "end_artifact", "google_calendar_update_event",
-                ).await?;
+                    context,
+                    &arguments,
+                    "end_artifact",
+                    "google_calendar_update_event",
+                )
+                .await?;
                 parents.extend([start_ref, end_ref]);
                 if parse_datetime(&start, "start", "google_calendar_update_event")?
                     >= parse_datetime(&end, "end", "google_calendar_update_event")?
@@ -187,9 +215,8 @@ impl Tool for GoogleCalendarUpdateEvent {
             "Google Calendar event write completed"
         );
         let event = public_event(updated);
-        let artifact = store_calendar_event_artifact(
-            context, &public_id, &event, "update", parents,
-        ).await?;
+        let artifact =
+            store_calendar_event_artifact(context, &public_id, &event, "update", parents).await?;
         artifact_response(artifact)
     }
 }
@@ -383,8 +410,14 @@ mod artifact_tests {
             context: &ToolContext,
             arguments: Value,
         ) -> Result<String, ToolError> {
-            crate::artifacts::resolve_datetime_artifact(context, &arguments, "start_artifact", "test")
-                .await.map(|(datetime, _)| datetime)
+            crate::artifacts::resolve_datetime_artifact(
+                context,
+                &arguments,
+                "start_artifact",
+                "test",
+            )
+            .await
+            .map(|(datetime, _)| datetime)
         }
     }
 
