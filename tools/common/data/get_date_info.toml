@@ -7,4 +7,12 @@ required = ["date"]
 additionalProperties = false
 [parameters.properties.date]
 type = "object"
-description = "Artifact reference to temporal.resolved_datetime."
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.date.properties.id]
+type = "string"
+[parameters.properties.date.properties.type_id]
+type = "string"
+[parameters.properties.date.properties.schema_version]
+type = "integer"
+[parameters.properties.date.properties.revision]
+type = "integer"
