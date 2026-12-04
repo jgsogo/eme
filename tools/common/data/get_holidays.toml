@@ -1,5 +1,6 @@
 name = "common.calendar.get_holidays"
-description = "Retrieve official public holidays or school holidays from OpenHolidays API for a country and date range. Supports regional subdivision and school holiday group filters. Date ranges may not exceed three years. Returns a temporal.holidays artifact reference; use artifact.inspect for a bounded preview."
+description = "Retrieve official public holidays or school holidays for a country and range bounded by resolved temporal artifacts. Returns a temporal.holidays artifact."
+
 [parameters]
 type = "object"
 required = ["holiday_type", "country_code", "valid_from", "valid_to"]
@@ -15,14 +16,12 @@ type = "string"
 description = "ISO 3166-1 alpha-2 country code, for example ES, FR or DE."
 
 [parameters.properties.valid_from]
-type = "string"
-format = "date"
-description = "First date to include, YYYY-MM-DD."
+type = "object"
+description = "Artifact reference to temporal.resolved_datetime representing the first date."
 
 [parameters.properties.valid_to]
-type = "string"
-format = "date"
-description = "Last date to include, YYYY-MM-DD."
+type = "object"
+description = "Artifact reference to temporal.resolved_datetime representing the last date."
 
 [parameters.properties.language_code]
 type = "string"
