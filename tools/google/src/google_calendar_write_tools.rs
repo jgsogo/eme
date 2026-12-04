@@ -2,7 +2,7 @@
 use crate::{
     GoogleCalendarRuntimeConfig,
     artifacts::{
-        artifact_response, create_artifact, resolve_calendar_event_artifact,
+        artifact_response, create_artifact, ensure_artifact_context, resolve_calendar_event_artifact,
         resolve_datetime_artifact,
     },
     calendar::GoogleCalendarClient,
@@ -25,6 +25,7 @@ impl GoogleCalendarCreateEvent {
 #[async_trait]
 impl Tool for GoogleCalendarCreateEvent {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_create_event")?;
         let summary = required_string(&arguments, "summary", "google_calendar_create_event")?;
@@ -98,6 +99,7 @@ impl GoogleCalendarUpdateEvent {
 #[async_trait]
 impl Tool for GoogleCalendarUpdateEvent {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_update_event")?;
         let (artifact_calendar_id, event_id, event_ref) = resolve_calendar_event_artifact(
@@ -229,10 +231,9 @@ async fn authorized_client(
     Ok((client, authorized, public_id))
 }
 
-/// Stores the provider-confirmed event as a typed artifact after the external
-/// write has succeeded. Artifact persistence is best-effort here: returning a
-/// tool error after a successful calendar write could cause the model to retry
-/// and create a duplicate event.
+/// Stores the provider-confirmed event as the only successful tool result.
+/// If persistence fails after the provider write, the error explicitly reports
+/// that the external operation succeeded so callers must not retry it blindly.
 async fn store_calendar_event_artifact(
     context: &ToolContext,
     calendar_id: &str,
@@ -247,7 +248,9 @@ async fn store_calendar_event_artifact(
         format!("google.calendar.{operation}_event"),
         parents,
         json!({ "calendar_id": calendar_id, "event": event }),
-    ).await
+    ).await.map_err(|error| ToolError::Execution(format!(
+        "Google Calendar {operation} succeeded, but its artifact could not be persisted: {error}. Do not retry the calendar write without checking the provider."
+    )))
 }
 
 fn required_string<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a str, ToolError> {
