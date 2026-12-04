@@ -24,27 +24,40 @@ pub(crate) async fn artifact_output(
         )
     })?;
     let (scope, expires_at) = if let Some(conversation_id) = &context.conversation_id {
-        (ArtifactScope::Conversation { conversation_id: conversation_id.clone() }, None)
+        (
+            ArtifactScope::Conversation {
+                conversation_id: conversation_id.clone(),
+            },
+            None,
+        )
     } else {
         let run_id = context.run_id.ok_or_else(|| {
-            ToolError::Configuration("date and time tools require a trusted conversation or run scope".into())
+            ToolError::Configuration(
+                "date and time tools require a trusted conversation or run scope".into(),
+            )
         })?;
-        (ArtifactScope::Run { run_id }, Some(Utc::now() + chrono::Duration::hours(24)))
+        (
+            ArtifactScope::Run { run_id },
+            Some(Utc::now() + chrono::Duration::hours(24)),
+        )
     };
-    let descriptor = access.create(NewArtifact {
-        type_id: type_id.into(),
-        schema_version: 1,
-        description: description.into(),
-        scope,
-        provenance: ArtifactProvenance {
-            source: "common.temporal".into(),
-            run_id: context.run_id,
-            parents: Vec::new(),
-        },
-        validation: ArtifactValidation::Validated,
-        expires_at,
-        value,
-    }).await.map_err(|error| ToolError::Execution(error.to_string()))?;
+    let descriptor = access
+        .create(NewArtifact {
+            type_id: type_id.into(),
+            schema_version: 1,
+            description: description.into(),
+            scope,
+            provenance: ArtifactProvenance {
+                source: "common.temporal".into(),
+                run_id: context.run_id,
+                parents: Vec::new(),
+            },
+            validation: ArtifactValidation::Validated,
+            expires_at,
+            value,
+        })
+        .await
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
     output(json!({ "artifact": descriptor }))
 }
 
@@ -231,11 +244,16 @@ mod tests {
 
     async fn execute<T: Tool + 'static>(name: &str, tool: T, arguments: Value) -> Value {
         let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
-        registry.register(ToolDefinition {
-            name: name.into(),
-            description: "Test temporal tool".into(),
-            parameters: json!({"type": "object"}),
-        }, tool).unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: name.into(),
+                    description: "Test temporal tool".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                tool,
+            )
+            .unwrap();
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
@@ -248,12 +266,23 @@ mod tests {
     #[tokio::test]
     async fn timezone_conversion() {
         let v = execute("convert", ConvertTimezone, json!({"datetime":"2026-01-15T12:00:00","from_timezone":"Europe/Madrid","to_timezone":"America/New_York"})).await;
-        assert_eq!(v["artifact"]["reference"]["type_id"], "temporal.resolved_datetime");
+        assert_eq!(
+            v["artifact"]["reference"]["type_id"],
+            "temporal.resolved_datetime"
+        );
     }
     #[tokio::test]
     async fn leap_day_difference() {
-        let v = execute("difference", CalculateDateDifference, json!({"start":"2024-02-28","end":"2024-03-01"})).await;
-        assert_eq!(v["artifact"]["reference"]["type_id"], "temporal.date_difference");
+        let v = execute(
+            "difference",
+            CalculateDateDifference,
+            json!({"start":"2024-02-28","end":"2024-03-01"}),
+        )
+        .await;
+        assert_eq!(
+            v["artifact"]["reference"]["type_id"],
+            "temporal.date_difference"
+        );
     }
     #[tokio::test]
     async fn calendar_metadata() {
