@@ -173,7 +173,7 @@ impl Tool for GoogleCalendarUpdateEvent {
         let updated = client
             .update_event(
                 &authorized.calendar.provider_calendar_id,
-                event_id,
+                &event_id,
                 Value::Object(patch),
             )
             .await
@@ -183,7 +183,7 @@ impl Tool for GoogleCalendarUpdateEvent {
             operation = "update",
             user_id = context.user_id.as_deref().unwrap_or("unknown"),
             calendar_id = %public_id,
-            event_id = updated.get("id").and_then(|value| value.as_str()).unwrap_or(event_id),
+            event_id = updated.get("id").and_then(|value| value.as_str()).unwrap_or(event_id.as_str()),
             "Google Calendar event write completed"
         );
         let event = public_event(updated);
