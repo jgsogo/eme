@@ -1,9 +1,10 @@
-name="common.datetime.get_date_info"
-description="Get weekday, ISO week, day of year, leap-year status and month length for a date."
+name = "common.datetime.get_date_info"
+description = "Get weekday, ISO week, day of year, leap-year status and month length for a date. Returns a temporal.date_info artifact reference."
+
 [parameters]
-type="object"
-required=["date"]
-additionalProperties=false
+type = "object"
+required = ["date"]
+additionalProperties = false
 [parameters.properties.date]
-type="string"
-description="Date in YYYY-MM-DD format."
+type = "string"
+description = "Date in YYYY-MM-DD format."
