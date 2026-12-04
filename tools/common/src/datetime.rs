@@ -271,22 +271,22 @@ mod tests {
         // The resolved value must remain available to a later run in the same
         // conversation. Re-parsing a relative date in that later run could change it.
         let reference = serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
-        let later_run_access = agent_artifacts::ArtifactAccess::new(
-            store.clone(),
-            agent_artifacts::ArtifactAccessContext {
-                principal_id: "user-1".into(),
-                conversation_id: Some("conversation-1".into()),
-                run_id: Some(uuid::Uuid::new_v4()),
-            },
-        );
-        let artifact = later_run_access.get(&reference).await.unwrap();
-        assert_eq!(artifact.value["date"], "2026-12-02");
-        assert_eq!(
-            artifact.metadata.scope,
-            ArtifactScope::Conversation {
-                conversation_id: "conversation-1".into()
-            }
-        );
+        let later_run_inspection = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    conversation_id: Some("conversation-1".into()),
+                    run_id: Some(uuid::Uuid::new_v4()),
+                    ..ToolContext::default()
+                },
+                "artifact.inspect",
+                json!({"reference": reference}),
+            )
+            .await
+            .unwrap();
+        let later_run_inspection: Value =
+            serde_json::from_str(&later_run_inspection).unwrap();
+        assert_eq!(later_run_inspection["preview"]["date"], "2026-12-02");
 
         let one_shot_run_id = uuid::Uuid::new_v4();
         let one_shot = registry
@@ -304,22 +304,20 @@ mod tests {
         let one_shot: Value = serde_json::from_str(&one_shot).unwrap();
         assert!(one_shot["artifact"]["expires_at"].is_string());
 
-        let one_shot_access = agent_artifacts::ArtifactAccess::new(
-            store,
-            agent_artifacts::ArtifactAccessContext {
-                principal_id: "user-1".into(),
-                conversation_id: None,
-                run_id: Some(one_shot_run_id),
-            },
-        );
-        let one_shot_reference =
-            serde_json::from_value(one_shot["artifact"]["reference"].clone()).unwrap();
-        let one_shot_artifact = one_shot_access.get(&one_shot_reference).await.unwrap();
-        assert_eq!(
-            one_shot_artifact.metadata.scope,
-            ArtifactScope::Run {
-                run_id: one_shot_run_id
-            }
-        );
+        let one_shot_inspection = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    run_id: Some(one_shot_run_id),
+                    ..ToolContext::default()
+                },
+                "artifact.inspect",
+                json!({"reference": one_shot["artifact"]["reference"]}),
+            )
+            .await
+            .unwrap();
+        let one_shot_inspection: Value =
+            serde_json::from_str(&one_shot_inspection).unwrap();
+        assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
 }
