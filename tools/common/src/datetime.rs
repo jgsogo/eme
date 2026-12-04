@@ -30,6 +30,7 @@ pub(crate) async fn artifact_output_with_parents(
     value: Value,
     parents: Vec<ArtifactRef>,
 ) -> Result<String, ToolError> {
+    let validation = validate_temporal_payload(type_id, 1, &value)?;
     let access = context.artifacts.as_ref().ok_or_else(|| {
         ToolError::Configuration(
             "date and time tools require authenticated scoped artifact access".into(),
@@ -64,13 +65,170 @@ pub(crate) async fn artifact_output_with_parents(
                 run_id: context.run_id,
                 parents,
             },
-            validation: ArtifactValidation::Validated,
+            validation,
             expires_at,
             value,
         })
         .await
         .map_err(|error| ToolError::Execution(error.to_string()))?;
     output(json!({ "artifact": descriptor }))
+}
+
+
+/// Validate the versioned payload contract before a temporal artifact is trusted.
+pub(crate) fn validate_temporal_payload(
+    type_id: &str,
+    schema_version: u32,
+    value: &Value,
+) -> Result<ArtifactValidation, ToolError> {
+    if schema_version != 1 {
+        return Err(ToolError::Execution(format!(
+            "unsupported schema version {schema_version} for '{type_id}'"
+        )));
+    }
+
+    let string = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| ToolError::Execution(format!("'{type_id}' payload requires '{name}'")))
+    };
+    let date = |name: &str| -> Result<NaiveDate, ToolError> {
+        NaiveDate::parse_from_str(string(name)?, "%Y-%m-%d").map_err(|error| {
+            ToolError::Execution(format!("'{type_id}' payload has invalid '{name}': {error}"))
+        })
+    };
+    let timestamp = |name: &str| -> Result<DateTime<Utc>, ToolError> {
+        DateTime::parse_from_rfc3339(string(name)?)
+            .map(|value| value.with_timezone(&Utc))
+            .map_err(|error| {
+                ToolError::Execution(format!("'{type_id}' payload has invalid '{name}': {error}"))
+            })
+    };
+
+    match type_id {
+        "temporal.resolved_date" => {
+            date("date")?;
+            string("original_expression")?;
+            timestamp("resolved_at")?;
+            if value
+                .pointer("/interpretation/kind")
+                .and_then(Value::as_str)
+                != Some("parsed_date")
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_date requires interpretation.kind='parsed_date'".into(),
+                ));
+            }
+        }
+        "temporal.resolved_datetime" => {
+            let datetime = DateTime::parse_from_rfc3339(string("datetime")?).map_err(|error| {
+                ToolError::Execution(format!("invalid temporal.resolved_datetime datetime: {error}"))
+            })?;
+            let timezone = tz(string("timezone")?)?;
+            let local = datetime.with_timezone(&timezone);
+            if string("date")? != local.date_naive().to_string()
+                || string("utc_offset")? != local.offset().to_string()
+                || string("abbreviation")? != local.format("%Z").to_string()
+                || value.get("unix_timestamp").and_then(Value::as_i64)
+                    != Some(datetime.timestamp())
+                || value.get("unix_timestamp_millis").and_then(Value::as_i64)
+                    != Some(datetime.timestamp_millis())
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime fields are inconsistent".into(),
+                ));
+            }
+            timestamp("resolved_at")?;
+            if value.pointer("/interpretation/kind").and_then(Value::as_str).is_none() {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime requires interpretation.kind".into(),
+                ));
+            }
+            if value.get("original_expression").is_some()
+                && string("original_expression").is_err()
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime original_expression must be non-empty".into(),
+                ));
+            }
+        }
+        "temporal.date_difference" => {
+            let start = timestamp("start")?;
+            let end = timestamp("end")?;
+            let seconds = end.signed_duration_since(start).num_seconds();
+            if value.get("difference_seconds").and_then(Value::as_i64) != Some(seconds)
+                || value.get("absolute_seconds").and_then(Value::as_u64)
+                    != Some(seconds.unsigned_abs())
+                || value.get("calendar_days").and_then(Value::as_i64)
+                    != Some(end.date_naive().signed_duration_since(start.date_naive()).num_days())
+            {
+                return Err(ToolError::Execution(
+                    "temporal.date_difference fields are inconsistent".into(),
+                ));
+            }
+            let days = value.get("difference_days").and_then(Value::as_f64).ok_or_else(|| {
+                ToolError::Execution("temporal.date_difference requires difference_days".into())
+            })?;
+            if (days - seconds as f64 / 86_400.0).abs() > f64::EPSILON {
+                return Err(ToolError::Execution(
+                    "temporal.date_difference difference_days is inconsistent".into(),
+                ));
+            }
+        }
+        "temporal.date_info" => {
+            let value_date = date("date")?;
+            let week = value_date.iso_week();
+            let leap = value_date.year() % 4 == 0
+                && (value_date.year() % 100 != 0 || value_date.year() % 400 == 0);
+            let days_in_month = match value_date.month() {
+                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                4 | 6 | 9 | 11 => 30,
+                _ if leap => 29,
+                _ => 28,
+            };
+            if string("weekday")? != value_date.format("%A").to_string()
+                || value.get("weekday_number_monday").and_then(Value::as_u64)
+                    != Some(value_date.weekday().number_from_monday() as u64)
+                || value.get("day_of_year").and_then(Value::as_u64)
+                    != Some(value_date.ordinal() as u64)
+                || value.get("iso_week").and_then(Value::as_u64) != Some(week.week() as u64)
+                || value.get("iso_week_year").and_then(Value::as_i64) != Some(week.year() as i64)
+                || value.get("month").and_then(Value::as_u64) != Some(value_date.month() as u64)
+                || string("month_name")? != value_date.format("%B").to_string()
+                || value.get("days_in_month").and_then(Value::as_i64)
+                    != Some(days_in_month as i64)
+                || value.get("year").and_then(Value::as_i64) != Some(value_date.year() as i64)
+                || value.get("leap_year").and_then(Value::as_bool) != Some(leap)
+                || value.get("days_in_year").and_then(Value::as_u64)
+                    != Some(if leap { 366 } else { 365 })
+            {
+                return Err(ToolError::Execution(
+                    "temporal.date_info fields are inconsistent".into(),
+                ));
+            }
+        }
+        "temporal.holidays" => {
+            let from = date("valid_from")?;
+            let to = date("valid_to")?;
+            if to < from
+                || value.get("holidays").and_then(Value::as_array).is_none()
+                || string("country_code").is_err()
+            {
+                return Err(ToolError::Execution(
+                    "temporal.holidays payload is incomplete or has an invalid range".into(),
+                ));
+            }
+        }
+        _ => {
+            return Err(ToolError::Execution(format!(
+                "no temporal artifact schema is registered for '{type_id}'"
+            )));
+        }
+    }
+
+    Ok(ArtifactValidation::Validated)
 }
 
 pub(crate) async fn resolve_datetime_artifact(
