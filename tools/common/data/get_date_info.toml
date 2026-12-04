@@ -1,5 +1,5 @@
 name = "common.datetime.get_date_info"
-description = "Get weekday, ISO week, day of year, leap-year status and month length for a previously resolved datetime artifact. Returns a temporal.date_info artifact."
+description = "Get weekday, ISO week, day of year, leap-year status and month length for a previously resolved temporal.resolved_date artifact. Returns a temporal.date_info artifact."
 
 [parameters]
 type = "object"
