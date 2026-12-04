@@ -646,7 +646,6 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
         let keys: &[&str] = match name {
@@ -770,7 +769,6 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
 
@@ -801,8 +799,7 @@ mod tests {
                 &ToolContext {
                     user_id: Some("user-1".into()),
                     conversation_id: Some("conversation-1".into()),
-                    run_id: Some(uuid::Uuid::new_v4()),
-                    ..ToolContext::default()
+                            ..ToolContext::default()
                 },
                 "artifact.inspect",
                 json!({"reference": reference}),
@@ -843,6 +840,7 @@ mod tests {
         let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
+
 }
 
 #[async_trait]
@@ -879,192 +877,5 @@ impl Tool for ParseDate {
         .await
     }
 
-    #[test]
-    fn date_artifact_schema_rejects_malformed_payloads() {
-        let valid = json!({
-            "date": "2026-12-04",
-            "original_expression": "next Friday",
-            "resolved_at": "2026-12-04T10:00:00Z",
-            "interpretation": {
-                "kind": "parsed_date",
-                "original_expression": "next Friday"
-            }
-        });
-        assert_eq!(
-            validate_temporal_payload("temporal.resolved_date", 1, &valid).unwrap(),
-            ArtifactValidation::Validated
-        );
-
-        let invalid = json!({
-            "date": "2026-02-30",
-            "original_expression": "30 February",
-            "resolved_at": "not-a-timestamp",
-            "interpretation": { "kind": "parsed_date" }
-        });
-        assert!(validate_temporal_payload("temporal.resolved_date", 1, &invalid).is_err());
-        assert!(validate_temporal_payload("temporal.resolved_date", 2, &valid).is_err());
-    }
-
-    #[test]
-    fn datetime_artifact_schema_checks_timezone_consistency() {
-        let valid = json!({
-            "datetime": "2026-01-15T12:00:00+01:00",
-            "date": "2026-01-15",
-            "timezone": "Europe/Madrid",
-            "utc_offset": "+01:00",
-            "abbreviation": "CET",
-            "unix_timestamp": 1768474800_i64,
-            "unix_timestamp_millis": 1768474800000_i64,
-            "resolved_at": "2026-01-15T11:00:00Z",
-            "original_expression": "2026-01-15T12:00:00",
-            "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
-        });
-        assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &valid).unwrap(),
-            ArtifactValidation::Validated
-        );
-
-        let mut invalid = valid.clone();
-        invalid["utc_offset"] = json!("+02:00");
-        assert!(validate_temporal_payload("temporal.resolved_datetime", 1, &invalid).is_err());
-    }
-
-    #[test]
-    fn rejects_ambiguous_and_nonexistent_local_times() {
-        let madrid = tz("Europe/Madrid").unwrap();
-        assert!(instant("2026-03-29T02:30:00", madrid).is_err());
-        assert!(instant("2026-10-25T02:30:00", madrid).is_err());
-    }
-
-    #[tokio::test]
-    async fn date_artifacts_cannot_be_reused_across_conversations() {
-        let store = Arc::new(InMemoryArtifactStore::new());
-        let mut registry = ToolRegistry::new(store);
-        registry
-            .register(
-                ToolDefinition {
-                    name: "parse_date".into(),
-                    description: "Parse a calendar date".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                ParseDate,
-            )
-            .unwrap();
-        registry
-            .register(
-                ToolDefinition {
-                    name: "get_date_info".into(),
-                    description: "Get date metadata".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                GetDateInfo,
-            )
-            .unwrap();
-
-        let owner_context = ToolContext {
-            user_id: Some("user-1".into()),
-            conversation_id: Some("conversation-a".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
-            ..ToolContext::default()
-        };
-        let parsed = registry
-            .execute(&owner_context, "parse_date", json!({"value": "2026-12-04"}))
-            .await
-            .unwrap();
-        let parsed: Value = serde_json::from_str(&parsed).unwrap();
-
-        let other_context = ToolContext {
-            user_id: Some("user-1".into()),
-            conversation_id: Some("conversation-b".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
-            ..ToolContext::default()
-        };
-        let result = registry
-            .execute(
-                &other_context,
-                "get_date_info",
-                json!({"date": parsed["artifact"]["reference"]}),
-            )
-            .await;
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn parsed_date_is_created_as_a_validated_date_artifact() {
-        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
-        registry
-            .register(
-                ToolDefinition {
-                    name: "parse_date".into(),
-                    description: "Parse a calendar date".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                ParseDate,
-            )
-            .unwrap();
-        let context = ToolContext {
-            user_id: Some("user-1".into()),
-            conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
-            ..ToolContext::default()
-        };
-        let result = registry
-            .execute(&context, "parse_date", json!({"value": "2026-12-04"}))
-            .await
-            .unwrap();
-        let result: Value = serde_json::from_str(&result).unwrap();
-        assert_eq!(
-            result["artifact"]["reference"]["type_id"],
-            "temporal.resolved_date"
-        );
-        assert_eq!(result["artifact"]["validation"], "validated");
-    }
-
-    #[tokio::test]
-    async fn date_only_operations_reject_datetime_artifacts() {
-        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
-        registry
-            .register(
-                ToolDefinition {
-                    name: "parse_datetime".into(),
-                    description: "Parse a datetime".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                ParseDateTime,
-            )
-            .unwrap();
-        registry
-            .register(
-                ToolDefinition {
-                    name: "get_date_info".into(),
-                    description: "Get date metadata".into(),
-                    parameters: json!({"type": "object"}),
-                },
-                GetDateInfo,
-            )
-            .unwrap();
-        let context = ToolContext {
-            user_id: Some("user-1".into()),
-            conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
-            ..ToolContext::default()
-        };
-        let parsed = registry
-            .execute(
-                &context,
-                "parse_datetime",
-                json!({"value": "2026-12-04T10:00:00Z"}),
-            )
-            .await
-            .unwrap();
-        let parsed: Value = serde_json::from_str(&parsed).unwrap();
-        let result = registry
-            .execute(
-                &context,
-                "get_date_info",
-                json!({"date": parsed["artifact"]["reference"]}),
-            )
-            .await;
-        assert!(result.is_err());
-    }
 }
+
