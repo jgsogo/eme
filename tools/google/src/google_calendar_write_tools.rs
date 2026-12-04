@@ -1,8 +1,13 @@
 //! Agent-facing Google Calendar event creation and update tools.
-use crate::{GoogleCalendarRuntimeConfig, calendar::GoogleCalendarClient};
-use agent_artifacts::{
-    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+use crate::{
+    GoogleCalendarRuntimeConfig,
+    artifacts::{
+        artifact_response, create_artifact, ensure_artifact_context,
+        resolve_calendar_event_artifact, resolve_datetime_artifact,
+    },
+    calendar::GoogleCalendarClient,
 };
+use agent_artifacts::ArtifactRef;
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::DateTime;
@@ -20,17 +25,18 @@ impl GoogleCalendarCreateEvent {
 #[async_trait]
 impl Tool for GoogleCalendarCreateEvent {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_create_event")?;
         let summary = required_string(&arguments, "summary", "google_calendar_create_event")?;
-        let start = resolve_datetime_artifact(
+        let (start, start_ref) = resolve_datetime_artifact(
             context,
             &arguments,
             "start_artifact",
             "google_calendar_create_event",
         )
         .await?;
-        let end = resolve_datetime_artifact(
+        let (end, end_ref) = resolve_datetime_artifact(
             context,
             &arguments,
             "end_artifact",
@@ -82,13 +88,15 @@ impl Tool for GoogleCalendarCreateEvent {
             "Google Calendar event write completed"
         );
         let event = public_event(created);
-        let artifact = store_calendar_event_artifact(context, &public_id, &event, "create").await;
-        let mut response = json!({"calendar_id": public_id, "event": event});
-        if let Some(artifact) = artifact {
-            response["artifact"] = artifact;
-        }
-        serde_json::to_string_pretty(&response)
-            .map_err(|error| ToolError::Execution(error.to_string()))
+        let artifact = store_calendar_event_artifact(
+            context,
+            &public_id,
+            &event,
+            "create",
+            vec![start_ref, end_ref],
+        )
+        .await?;
+        artifact_response(artifact)
     }
 }
 
@@ -104,9 +112,22 @@ impl GoogleCalendarUpdateEvent {
 #[async_trait]
 impl Tool for GoogleCalendarUpdateEvent {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id =
             required_string(&arguments, "calendar_id", "google_calendar_update_event")?;
-        let event_id = required_string(&arguments, "event_id", "google_calendar_update_event")?;
+        let (artifact_calendar_id, event_id, event_ref) = resolve_calendar_event_artifact(
+            context,
+            &arguments,
+            "event_artifact",
+            "google_calendar_update_event",
+        )
+        .await?;
+        if artifact_calendar_id != calendar_id {
+            return invalid(
+                "google_calendar_update_event",
+                "'event_artifact' belongs to a different calendar",
+            );
+        }
         let mut patch = Map::new();
         add_optional_text(
             &mut patch,
@@ -129,24 +150,26 @@ impl Tool for GoogleCalendarUpdateEvent {
             1024,
             "google_calendar_update_event",
         )?;
+        let mut parents = vec![event_ref];
         let has_start_artifact = arguments.get("start_artifact").is_some();
         let has_end_artifact = arguments.get("end_artifact").is_some();
         match (has_start_artifact, has_end_artifact) {
             (true, true) => {
-                let start = resolve_datetime_artifact(
+                let (start, start_ref) = resolve_datetime_artifact(
                     context,
                     &arguments,
                     "start_artifact",
                     "google_calendar_update_event",
                 )
                 .await?;
-                let end = resolve_datetime_artifact(
+                let (end, end_ref) = resolve_datetime_artifact(
                     context,
                     &arguments,
                     "end_artifact",
                     "google_calendar_update_event",
                 )
                 .await?;
+                parents.extend([start_ref, end_ref]);
                 if parse_datetime(&start, "start", "google_calendar_update_event")?
                     >= parse_datetime(&end, "end", "google_calendar_update_event")?
                 {
@@ -178,7 +201,7 @@ impl Tool for GoogleCalendarUpdateEvent {
         let updated = client
             .update_event(
                 &authorized.calendar.provider_calendar_id,
-                event_id,
+                &event_id,
                 Value::Object(patch),
             )
             .await
@@ -188,17 +211,13 @@ impl Tool for GoogleCalendarUpdateEvent {
             operation = "update",
             user_id = context.user_id.as_deref().unwrap_or("unknown"),
             calendar_id = %public_id,
-            event_id = updated.get("id").and_then(|value| value.as_str()).unwrap_or(event_id),
+            event_id = updated.get("id").and_then(|value| value.as_str()).unwrap_or(event_id.as_str()),
             "Google Calendar event write completed"
         );
         let event = public_event(updated);
-        let artifact = store_calendar_event_artifact(context, &public_id, &event, "update").await;
-        let mut response = json!({"calendar_id": public_id, "event": event});
-        if let Some(artifact) = artifact {
-            response["artifact"] = artifact;
-        }
-        serde_json::to_string_pretty(&response)
-            .map_err(|error| ToolError::Execution(error.to_string()))
+        let artifact =
+            store_calendar_event_artifact(context, &public_id, &event, "update", parents).await?;
+        artifact_response(artifact)
     }
 }
 
@@ -239,101 +258,45 @@ async fn authorized_client(
     Ok((client, authorized, public_id))
 }
 
-/// Stores the provider-confirmed event as a typed artifact after the external
-/// write has succeeded. Artifact persistence is best-effort here: returning a
-/// tool error after a successful calendar write could cause the model to retry
-/// and create a duplicate event.
+/// Stores the provider-confirmed event as the only successful tool result.
+/// If persistence fails after the provider write, the error explicitly reports
+/// that the external operation succeeded so callers must not retry it blindly.
 async fn store_calendar_event_artifact(
     context: &ToolContext,
     calendar_id: &str,
     event: &Value,
     operation: &str,
-) -> Option<Value> {
-    let access = context.artifacts.as_ref()?;
-    let scope = context
-        .conversation_id
-        .as_ref()
-        .map(|conversation_id| ArtifactScope::Conversation {
-            conversation_id: conversation_id.clone(),
-        })
-        .or_else(|| context.run_id.map(|run_id| ArtifactScope::Run { run_id }))?;
-
-    match access
-        .create(NewArtifact {
-            type_id: "google.calendar_event".into(),
-            schema_version: 1,
-            description: format!("Google Calendar event {}", operation),
-            scope,
-            provenance: ArtifactProvenance {
-                source: format!("google.calendar.{operation}_event"),
-                run_id: context.run_id,
-                parents: Vec::new(),
-            },
-            validation: ArtifactValidation::Validated,
-            expires_at: None,
-            value: json!({
-                "calendar_id": calendar_id,
-                "event": event
-            }),
-        })
-        .await
-    {
-        Ok(descriptor) => match serde_json::to_value(descriptor) {
-            Ok(value) => Some(value),
-            Err(error) => {
-                tracing::warn!(%error, "could not serialize Google Calendar event artifact descriptor");
-                None
-            }
-        },
-        Err(error) => {
-            tracing::warn!(%error, "Google Calendar event succeeded but artifact persistence failed");
-            None
-        }
-    }
+    parents: Vec<ArtifactRef>,
+) -> Result<Value, ToolError> {
+    create_artifact(
+        context,
+        "google.calendar_event",
+        format!("Google Calendar event {}", operation),
+        format!("google.calendar.{operation}_event"),
+        parents,
+        json!({ "calendar_id": calendar_id, "event": event }),
+    )
+    .await
+    .map_err(|error| {
+        let event_id = event.get("id").and_then(Value::as_str).unwrap_or("unknown");
+        ToolError::Execution(calendar_artifact_persistence_error(
+            operation,
+            calendar_id,
+            event_id,
+            &error.to_string(),
+        ))
+    })
 }
 
-async fn resolve_datetime_artifact(
-    context: &ToolContext,
-    arguments: &Value,
-    name: &str,
-    tool: &str,
-) -> Result<String, ToolError> {
-    let reference: ArtifactRef =
-        serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
-            ToolError::InvalidArguments {
-                tool_name: tool.into(),
-                errors: vec![format!("'{name}' is required.")],
-            }
-        })?)
-        .map_err(|error| ToolError::InvalidArguments {
-            tool_name: tool.into(),
-            errors: vec![format!(
-                "'{name}' is not a valid artifact reference: {error}"
-            )],
-        })?;
-    if reference.type_id != "temporal.resolved_datetime" {
-        return invalid(
-            tool,
-            &format!("'{name}' must reference a temporal.resolved_datetime artifact"),
-        );
-    }
-    let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Execution(
-            "artifact access is unavailable for this unauthenticated tool call".into(),
-        )
-    })?;
-    let artifact = access
-        .get(&reference)
-        .await
-        .map_err(|error| ToolError::Execution(error.to_string()))?;
-    let datetime = artifact
-        .value
-        .get("datetime")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime value")))?
-        .to_owned();
-    parse_datetime(&datetime, name, tool)?;
-    Ok(datetime)
+fn calendar_artifact_persistence_error(
+    operation: &str,
+    calendar_id: &str,
+    event_id: &str,
+    error: &str,
+) -> String {
+    format!(
+        "Google Calendar {operation} succeeded, but its artifact could not be persisted ({error}). The provider event already exists: calendar_id={calendar_id}, event_id={event_id}. Do not retry this write; reconcile or retrieve this provider event and recreate its artifact."
+    )
 }
 
 fn required_string<'a>(args: &'a Value, name: &str, tool: &str) -> Result<&'a str, ToolError> {
@@ -411,6 +374,20 @@ mod tests {
         assert!(parse_datetime("2026-11-18T10:00:00+01:00", "start", "tool").is_ok());
     }
     #[test]
+    fn artifact_persistence_failure_identifies_the_completed_provider_write() {
+        let message = calendar_artifact_persistence_error(
+            "create",
+            "calendar-123",
+            "event-456",
+            "database unavailable",
+        );
+        assert!(message.contains("calendar_id=calendar-123"));
+        assert!(message.contains("event_id=event-456"));
+        assert!(message.contains("Do not retry this write"));
+        assert!(message.contains("recreate its artifact"));
+    }
+
+    #[test]
     fn event_response_exposes_only_safe_fields() {
         let event = public_event(
             json!({"id":"event-1","summary":"Planning","organizer":{"email":"private@example.com"}}),
@@ -449,9 +426,9 @@ mod artifact_tests {
                     "start": {"dateTime": "2026-12-02T09:30:00+01:00"}
                 }),
                 "create",
+                Vec::new(),
             )
-            .await
-            .ok_or_else(|| ToolError::Execution("artifact was not created".into()))?;
+            .await?;
             serde_json::to_string(&artifact)
                 .map_err(|error| ToolError::Execution(error.to_string()))
         }
@@ -466,7 +443,14 @@ mod artifact_tests {
             context: &ToolContext,
             arguments: Value,
         ) -> Result<String, ToolError> {
-            resolve_datetime_artifact(context, &arguments, "start_artifact", "test").await
+            crate::artifacts::resolve_datetime_artifact(
+                context,
+                &arguments,
+                "start_artifact",
+                "test",
+            )
+            .await
+            .map(|(datetime, _)| datetime)
         }
     }
 

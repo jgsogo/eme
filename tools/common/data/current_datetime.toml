@@ -1,5 +1,5 @@
 name = "common.datetime.get_current_datetime"
-description = "Get the current date and time as a full UTC timestamp, including timezone information and Unix timestamps."
+description = "Get the current UTC date and time. Returns a temporal.resolved_datetime artifact reference; use artifact.inspect when a bounded preview is needed."
 
 [parameters]
 type = "object"

@@ -1,8 +1,9 @@
-name="common.datetime.get_timezone"
-description="Get the current date and time and UTC offset for an IANA timezone. Defaults to UTC."
+name = "common.datetime.get_timezone"
+description = "Get the current date and time and UTC offset for an IANA timezone. Returns a temporal.resolved_datetime artifact reference. Defaults to UTC."
+
 [parameters]
-type="object"
-additionalProperties=false
+type = "object"
+additionalProperties = false
 [parameters.properties.timezone]
-type="string"
-description="IANA timezone, for example Europe/Madrid."
+type = "string"
+description = "IANA timezone, for example Europe/Madrid."

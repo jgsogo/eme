@@ -1,10 +1,29 @@
-name="common.datetime.calculate_date_difference"
-description="Calculate signed elapsed and calendar-day differences between two ISO dates or timestamps."
+name = "common.datetime.calculate_date_difference"
+description = "Calculate signed elapsed and calendar-day differences between two resolved datetime artifacts. Returns a temporal.date_difference artifact."
+
 [parameters]
-type="object"
-required=["start","end"]
-additionalProperties=false
+type = "object"
+required = ["start", "end"]
+additionalProperties = false
 [parameters.properties.start]
-type="string"
+type = "object"
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.start.properties.id]
+type = "string"
+[parameters.properties.start.properties.type_id]
+type = "string"
+[parameters.properties.start.properties.schema_version]
+type = "integer"
+[parameters.properties.start.properties.revision]
+type = "integer"
 [parameters.properties.end]
-type="string"
+type = "object"
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.end.properties.id]
+type = "string"
+[parameters.properties.end.properties.type_id]
+type = "string"
+[parameters.properties.end.properties.schema_version]
+type = "integer"
+[parameters.properties.end.properties.revision]
+type = "integer"

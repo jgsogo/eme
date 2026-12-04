@@ -1,12 +1,20 @@
-name="common.datetime.convert_timezone"
-description="Convert an RFC 3339 or local datetime between IANA timezones."
+name = "common.datetime.convert_timezone"
+description = "Convert a previously resolved datetime artifact into another IANA timezone. Pass the artifact reference returned by parse_datetime or current_datetime; returns a derived temporal.resolved_datetime artifact."
+
 [parameters]
-type="object"
-required=["datetime","from_timezone","to_timezone"]
-additionalProperties=false
+type = "object"
+required = ["datetime", "to_timezone"]
+additionalProperties = false
 [parameters.properties.datetime]
-type="string"
-[parameters.properties.from_timezone]
-type="string"
+type = "object"
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.datetime.properties.id]
+type = "string"
+[parameters.properties.datetime.properties.type_id]
+type = "string"
+[parameters.properties.datetime.properties.schema_version]
+type = "integer"
+[parameters.properties.datetime.properties.revision]
+type = "integer"
 [parameters.properties.to_timezone]
-type="string"
+type = "string"

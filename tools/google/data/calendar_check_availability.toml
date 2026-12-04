@@ -1,22 +1,48 @@
 name = "google.check_availability"
-description = "Check whether a connected Google Calendar has busy events in a time range. Returns only busy intervals, not event details."
+description = "Check busy intervals in a connected Google Calendar using resolved temporal artifact references. Returns a google.calendar_availability artifact."
 
 [parameters]
 type = "object"
 additionalProperties = false
-required = ["calendar_id", "time_min", "time_max"]
+required = ["calendar_id", "start_artifact", "end_artifact"]
 
 [parameters.properties.calendar_id]
 type = "string"
 minLength = 1
-description = "Internal EME connected-calendar ID returned by google.list_calendars. Never use a Google provider calendar ID."
+description = "Internal EME connected-calendar ID."
 
-[parameters.properties.time_min]
+[parameters.properties.start_artifact]
+type = "object"
+description = "ArtifactRef returned by common.datetime.parse_datetime for the inclusive range start."
+required = ["id", "type_id", "schema_version", "revision"]
+additionalProperties = false
+[parameters.properties.start_artifact.properties.id]
 type = "string"
-format = "date-time"
-description = "Inclusive range start as an RFC 3339 timestamp with timezone."
+format = "uuid"
+[parameters.properties.start_artifact.properties.type_id]
+type = "string"
+const = "temporal.resolved_datetime"
+[parameters.properties.start_artifact.properties.schema_version]
+type = "integer"
+const = 1
+[parameters.properties.start_artifact.properties.revision]
+type = "integer"
+minimum = 1
 
-[parameters.properties.time_max]
+[parameters.properties.end_artifact]
+type = "object"
+description = "ArtifactRef returned by common.datetime.parse_datetime for the exclusive range end."
+required = ["id", "type_id", "schema_version", "revision"]
+additionalProperties = false
+[parameters.properties.end_artifact.properties.id]
 type = "string"
-format = "date-time"
-description = "Exclusive range end as an RFC 3339 timestamp with timezone."
+format = "uuid"
+[parameters.properties.end_artifact.properties.type_id]
+type = "string"
+const = "temporal.resolved_datetime"
+[parameters.properties.end_artifact.properties.schema_version]
+type = "integer"
+const = 1
+[parameters.properties.end_artifact.properties.revision]
+type = "integer"
+minimum = 1
