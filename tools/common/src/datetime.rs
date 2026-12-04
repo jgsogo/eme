@@ -3,7 +3,7 @@
 mod types;
 pub(crate) use types::*;
 
-use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact};
+use agent_artifacts::{ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
@@ -17,6 +17,16 @@ pub(crate) async fn artifact_output(
     type_id: &str,
     description: &str,
     value: Value,
+) -> Result<String, ToolError> {
+    artifact_output_with_parents(context, type_id, description, value, Vec::new()).await
+}
+
+pub(crate) async fn artifact_output_with_parents(
+    context: &ToolContext,
+    type_id: &str,
+    description: &str,
+    value: Value,
+    parents: Vec<ArtifactRef>,
 ) -> Result<String, ToolError> {
     let access = context.artifacts.as_ref().ok_or_else(|| {
         ToolError::Configuration(
@@ -59,6 +69,60 @@ pub(crate) async fn artifact_output(
         .await
         .map_err(|error| ToolError::Execution(error.to_string()))?;
     output(json!({ "artifact": descriptor }))
+}
+
+
+pub(crate) async fn resolve_datetime_artifact(
+    context: &ToolContext,
+    arguments: &Value,
+    name: &str,
+) -> Result<(DateTime<Utc>, ArtifactRef, String), ToolError> {
+    let reference: ArtifactRef = serde_json::from_value(
+        arguments.get(name).cloned().ok_or_else(|| {
+            ToolError::Execution(format!("'{name}' must be a temporal.resolved_datetime artifact reference"))
+        })?,
+    ).map_err(|error| ToolError::Execution(format!("invalid artifact reference '{name}': {error}")))?;
+    if reference.type_id != "temporal.resolved_datetime" {
+        return Err(ToolError::Execution(format!("'{name}' must reference temporal.resolved_datetime")));
+    }
+    let access = context.artifacts.as_ref().ok_or_else(|| {
+        ToolError::Configuration("temporal tools require authenticated scoped artifact access".into())
+    })?;
+    let artifact = access.get(&reference).await
+        .map_err(|error| ToolError::Execution(format!("cannot access '{name}' artifact: {error}")))?;
+    let datetime = artifact.value.get("datetime").and_then(Value::as_str)
+        .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime")))?;
+    let timezone = artifact.value.get("timezone").and_then(Value::as_str).unwrap_or("UTC").to_owned();
+    let instant = DateTime::parse_from_rfc3339(datetime)
+        .map_err(|error| ToolError::Execution(format!("'{name}' artifact contains an invalid datetime: {error}")))?
+        .with_timezone(&Utc);
+    Ok((instant, reference, timezone))
+}
+
+pub(crate) async fn resolve_date_artifact(
+    context: &ToolContext,
+    arguments: &Value,
+    name: &str,
+) -> Result<(NaiveDate, ArtifactRef), ToolError> {
+    let reference: ArtifactRef = serde_json::from_value(
+        arguments.get(name).cloned().ok_or_else(|| {
+            ToolError::Execution(format!("'{name}' must be a temporal.resolved_datetime artifact reference"))
+        })?,
+    ).map_err(|error| ToolError::Execution(format!("invalid artifact reference '{name}': {error}")))?;
+    if reference.type_id != "temporal.resolved_datetime" {
+        return Err(ToolError::Execution(format!("'{name}' must reference temporal.resolved_datetime")));
+    }
+    let access = context.artifacts.as_ref().ok_or_else(|| {
+        ToolError::Configuration("temporal tools require authenticated scoped artifact access".into())
+    })?;
+    let artifact = access.get(&reference).await
+        .map_err(|error| ToolError::Execution(format!("cannot access '{name}' artifact: {error}")))?;
+    let date = artifact.value.get("date").and_then(Value::as_str)
+        .or_else(|| artifact.value.get("datetime").and_then(Value::as_str).filter(|s| s.len() >= 10).map(|s| &s[..10]))
+        .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no date")))?;
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map_err(|error| ToolError::Execution(format!("'{name}' artifact contains an invalid date: {error}")))?;
+    Ok((date, reference))
 }
 
 fn req<'a>(a: &'a Value, k: &str) -> Result<&'a str, ToolError> {
@@ -122,30 +186,31 @@ impl Tool for GetTimezone {
 #[async_trait]
 impl Tool for ConvertTimezone {
     async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
-        let f = tz(req(&a, "from_timezone")?)?;
+        let (source, parent, _) = resolve_datetime_artifact(context, &a, "datetime").await?;
         let t = tz(req(&a, "to_timezone")?)?;
-        let d = instant(req(&a, "datetime")?, f)?.with_timezone(&t);
-        artifact_output(context, "temporal.resolved_datetime", "Timezone-converted datetime", 
-            json!({"datetime":d.to_rfc3339_opts(SecondsFormat::Millis,false),"timezone":t.name(),"utc_offset":d.offset().to_string(),"unix_timestamp":d.timestamp()}),
+        let d = source.with_timezone(&t);
+        artifact_output_with_parents(context, "temporal.resolved_datetime", "Timezone-converted datetime",
+            json!({"datetime":d.to_rfc3339_opts(SecondsFormat::Millis,false),"date":d.date_naive().to_string(),"timezone":t.name(),"utc_offset":d.offset().to_string(),"unix_timestamp":d.timestamp(),"unix_timestamp_millis":d.timestamp_millis(),"original_expression":null,"resolved_at":Utc::now().to_rfc3339()}),
+            vec![parent],
         ).await
     }
 }
 #[async_trait]
 impl Tool for CalculateDateDifference {
     async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
-        let s = instant(req(&a, "start")?, chrono_tz::UTC)?;
-        let e = instant(req(&a, "end")?, chrono_tz::UTC)?;
+        let (s, start_ref, _) = resolve_datetime_artifact(context, &a, "start").await?;
+        let (e, end_ref, _) = resolve_datetime_artifact(context, &a, "end").await?;
         let n = e.signed_duration_since(s).num_seconds();
-        artifact_output(context, "temporal.date_difference", "Date and time difference", 
+        artifact_output_with_parents(context, "temporal.date_difference", "Date and time difference",
             json!({"start":s.to_rfc3339(),"end":e.to_rfc3339(),"difference_seconds":n,"difference_days":n as f64/86400.0,"calendar_days":e.date_naive().signed_duration_since(s.date_naive()).num_days(),"absolute_seconds":n.unsigned_abs()}),
+            vec![start_ref, end_ref],
         ).await
     }
 }
 #[async_trait]
 impl Tool for GetDateInfo {
     async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
-        let d = NaiveDate::parse_from_str(req(&a, "date")?, "%Y-%m-%d")
-            .map_err(|e| ToolError::Execution(format!("date must use YYYY-MM-DD: {e}")))?;
+        let (d, parent) = resolve_date_artifact(context, &a, "date").await?;
         let w = d.iso_week();
         let next = if d.month() == 12 {
             NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
@@ -154,8 +219,9 @@ impl Tool for GetDateInfo {
         }
         .unwrap();
         let leap = d.year() % 4 == 0 && (d.year() % 100 != 0 || d.year() % 400 == 0);
-        artifact_output(context, "temporal.date_info", "Calendar date information", 
+        artifact_output_with_parents(context, "temporal.date_info", "Calendar date information",
             json!({"date":d.to_string(),"weekday":d.format("%A").to_string(),"weekday_number_monday":d.weekday().number_from_monday(),"day_of_year":d.ordinal(),"iso_week":w.week(),"iso_week_year":w.year(),"month":d.month(),"month_name":d.format("%B").to_string(),"days_in_month":(next-d).num_days()+d.day() as i64-1,"year":d.year(),"leap_year":leap,"days_in_year":if leap{366}else{365}}),
+            vec![parent],
         ).await
     }
 }
@@ -181,6 +247,7 @@ impl Tool for ParseDateTime {
         };
         let local = d.with_timezone(&z);
         let datetime = local.to_rfc3339_opts(SecondsFormat::Millis, false);
+        let resolved_at = Utc::now().to_rfc3339();
         // Artifact references are the sole output contract: exact values stay in
         // the store and are resolved by trusted consumers or bounded inspection.
         let access = context.artifacts.as_ref().ok_or_else(|| {
@@ -227,7 +294,9 @@ impl Tool for ParseDateTime {
                     "date": local.date_naive().to_string(),
                     "timezone": z.name(),
                     "unix_timestamp": d.timestamp(),
-                    "unix_timestamp_millis": d.timestamp_millis()
+                    "unix_timestamp_millis": d.timestamp_millis(),
+                    "original_expression": s,
+                    "resolved_at": resolved_at
                 }),
             })
             .await
