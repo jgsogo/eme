@@ -505,7 +505,8 @@ impl Tool for CalculateDateDifference {
         artifact_output_with_parents(context, "temporal.date_difference", "Date and time difference",
             json!({"start":s.to_rfc3339(),"end":e.to_rfc3339(),"difference_seconds":n,"difference_days":n as f64/86400.0,"calendar_days":e.date_naive().signed_duration_since(s.date_naive()).num_days(),"absolute_seconds":n.unsigned_abs()}),
             vec![start_ref, end_ref],
-        ).await
+        )
+        .await
     }
 }
 #[async_trait]
@@ -523,7 +524,8 @@ impl Tool for GetDateInfo {
         artifact_output_with_parents(context, "temporal.date_info", "Calendar date information",
             json!({"date":d.to_string(),"weekday":d.format("%A").to_string(),"weekday_number_monday":d.weekday().number_from_monday(),"day_of_year":d.ordinal(),"iso_week":w.week(),"iso_week_year":w.year(),"month":d.month(),"month_name":d.format("%B").to_string(),"days_in_month":(next-d).num_days()+d.day() as i64-1,"year":d.year(),"leap_year":leap,"days_in_year":if leap{366}else{365}}),
             vec![parent],
-        ).await
+        )
+        .await
     }
 }
 #[async_trait]
@@ -873,7 +875,8 @@ impl Tool for ParseDate {
                     "original_expression": expression
                 }
             }),
-        ).await
+        )
+        .await
     }
 
     #[test]
@@ -1064,5 +1067,4 @@ impl Tool for ParseDate {
             .await;
         assert!(result.is_err());
     }
-
 }
