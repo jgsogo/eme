@@ -60,7 +60,7 @@ pub(crate) async fn artifact_output_with_parents(
             provenance: ArtifactProvenance {
                 source: "common.temporal".into(),
                 run_id: context.run_id,
-                parents: Vec::new(),
+                parents,
             },
             validation: ArtifactValidation::Validated,
             expires_at,
@@ -190,7 +190,7 @@ impl Tool for ConvertTimezone {
         let t = tz(req(&a, "to_timezone")?)?;
         let d = source.with_timezone(&t);
         artifact_output_with_parents(context, "temporal.resolved_datetime", "Timezone-converted datetime",
-            json!({"datetime":d.to_rfc3339_opts(SecondsFormat::Millis,false),"date":d.date_naive().to_string(),"timezone":t.name(),"utc_offset":d.offset().to_string(),"unix_timestamp":d.timestamp(),"unix_timestamp_millis":d.timestamp_millis(),"original_expression":null,"resolved_at":Utc::now().to_rfc3339()}),
+            json!({"datetime":d.to_rfc3339_opts(SecondsFormat::Millis,false),"date":d.date_naive().to_string(),"timezone":t.name(),"utc_offset":d.offset().to_string(),"unix_timestamp":d.timestamp(),"unix_timestamp_millis":d.timestamp_millis(),"resolved_at":Utc::now().to_rfc3339()}),
             vec![parent],
         ).await
     }
@@ -333,6 +333,9 @@ mod tests {
             "date_info" => &["date"],
             _ => &[],
         };
+        if name == "convert" {
+            arguments.as_object_mut().unwrap().remove("from_timezone");
+        }
         for key in keys {
             let raw = arguments[*key].as_str().expect("test supplies a raw date string").to_owned();
             let timezone = if name == "convert" { "Europe/Madrid" } else { "UTC" };
