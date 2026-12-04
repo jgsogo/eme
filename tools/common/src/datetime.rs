@@ -799,7 +799,7 @@ mod tests {
                 &ToolContext {
                     user_id: Some("user-1".into()),
                     conversation_id: Some("conversation-1".into()),
-                            ..ToolContext::default()
+                    ..ToolContext::default()
                 },
                 "artifact.inspect",
                 json!({"reference": reference}),
@@ -840,9 +840,7 @@ mod tests {
         let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
-
 }
-
 #[async_trait]
 impl Tool for ParseDate {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
@@ -876,7 +874,6 @@ impl Tool for ParseDate {
         )
         .await
     }
-
 
     #[test]
     fn date_artifact_schema_rejects_malformed_payloads() {
