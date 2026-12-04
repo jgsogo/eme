@@ -3,7 +3,7 @@
 mod types;
 pub(crate) use types::*;
 
-use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact};
+use agent_artifacts::{ArtifactProvenance, ArtifactValidation, NewArtifact};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
@@ -270,7 +270,8 @@ mod tests {
 
         // The resolved value must remain available to a later run in the same
         // conversation. Re-parsing a relative date in that later run could change it.
-        let reference = serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
+        let reference: agent_artifacts::ArtifactRef =
+            serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
         let later_run_inspection = registry
             .execute(
                 &ToolContext {
