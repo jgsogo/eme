@@ -5,6 +5,7 @@ edition = "2024"
 description = "User-scoped task definitions, scheduling and agent tools."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-config = { path = "../../agent-config" }
 agent-runtime = { path = "../../agent-runtime" }
 agent-service = { path = "../../agent-service" }
