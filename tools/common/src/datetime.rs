@@ -287,5 +287,39 @@ mod tests {
                 conversation_id: "conversation-1".into()
             }
         );
+
+        let one_shot_run_id = uuid::Uuid::new_v4();
+        let one_shot = registry
+            .execute(
+                &ToolContext {
+                    user_id: Some("user-1".into()),
+                    run_id: Some(one_shot_run_id),
+                    ..ToolContext::default()
+                },
+                "parse_datetime",
+                json!({"value":"2026-12-03T10:00:00","timezone":"Europe/Madrid"}),
+            )
+            .await
+            .unwrap();
+        let one_shot: Value = serde_json::from_str(&one_shot).unwrap();
+        assert!(one_shot["artifact"]["expires_at"].is_string());
+
+        let one_shot_access = agent_artifacts::ArtifactAccess::new(
+            store,
+            agent_artifacts::ArtifactAccessContext {
+                principal_id: "user-1".into(),
+                conversation_id: None,
+                run_id: Some(one_shot_run_id),
+            },
+        );
+        let one_shot_reference =
+            serde_json::from_value(one_shot["artifact"]["reference"].clone()).unwrap();
+        let one_shot_artifact = one_shot_access.get(&one_shot_reference).await.unwrap();
+        assert_eq!(
+            one_shot_artifact.metadata.scope,
+            ArtifactScope::Run {
+                run_id: one_shot_run_id
+            }
+        );
     }
 }
