@@ -261,15 +261,20 @@ mod tests {
             ..ToolContext::default()
         };
         let result = registry.execute(&context, name, arguments).await.unwrap();
-        serde_json::from_str(&result).unwrap()
+        let result: Value = serde_json::from_str(&result).unwrap();
+        let reference = result["artifact"]["reference"].clone();
+        let inspected = registry
+            .execute(&context, "artifact.inspect", json!({"reference": reference}))
+            .await
+            .unwrap();
+        serde_json::from_str::<Value>(&inspected).unwrap()["preview"].clone()
     }
     #[tokio::test]
     async fn timezone_conversion() {
         let v = execute("convert", ConvertTimezone, json!({"datetime":"2026-01-15T12:00:00","from_timezone":"Europe/Madrid","to_timezone":"America/New_York"})).await;
-        assert_eq!(
-            v["artifact"]["reference"]["type_id"],
-            "temporal.resolved_datetime"
-        );
+        assert_eq!(v["datetime"], "2026-01-15T12:00:00.000-05:00");
+        assert_eq!(v["timezone"], "America/New_York");
+        assert_eq!(v["unix_timestamp"], 1768496400);
     }
     #[tokio::test]
     async fn leap_day_difference() {
@@ -279,15 +284,19 @@ mod tests {
             json!({"start":"2024-02-28","end":"2024-03-01"}),
         )
         .await;
-        assert_eq!(
-            v["artifact"]["reference"]["type_id"],
-            "temporal.date_difference"
-        );
+        assert_eq!(v["difference_seconds"], 172800);
+        assert_eq!(v["difference_days"], 2.0);
+        assert_eq!(v["calendar_days"], 2);
+        assert_eq!(v["absolute_seconds"], 172800);
     }
     #[tokio::test]
     async fn calendar_metadata() {
         let v = execute("date_info", GetDateInfo, json!({"date":"2024-02-29"})).await;
-        assert_eq!(v["artifact"]["reference"]["type_id"], "temporal.date_info");
+        assert_eq!(v["date"], "2024-02-29");
+        assert_eq!(v["leap_year"], true);
+        assert_eq!(v["days_in_year"], 366);
+        assert_eq!(v["day_of_year"], 60);
+        assert_eq!(v["days_in_month"], 29);
     }
     #[tokio::test]
     async fn custom_parse_requires_artifact_access() {
