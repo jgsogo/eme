@@ -937,8 +937,8 @@ fn display(error: impl std::fmt::Display) -> String {
 mod tests {
     use agent_artifacts::InMemoryArtifactStore;
     use agent_runtime::{FamilyContext, ToolDispatcher};
-    use std::sync::Arc;
     use agent_storage::{FamilyId, UserId};
+    use std::sync::Arc;
 
     use super::*;
 
