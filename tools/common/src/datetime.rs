@@ -203,32 +203,99 @@ fn instant(s: &str, z: Tz) -> Result<DateTime<Utc>, ToolError> {
 #[async_trait]
 impl Tool for CurrentDateTime {
     async fn execute(&self, context: &ToolContext, _: Value) -> Result<String, ToolError> {
-        let n = Utc::now();
-        artifact_output(context, "temporal.resolved_datetime", "Current date and time", 
-            json!({"datetime":n.to_rfc3339_opts(SecondsFormat::Millis,true),"timezone":"UTC","unix_timestamp":n.timestamp(),"unix_timestamp_millis":n.timestamp_millis()}),
-        ).await
+        let now = Utc::now();
+        artifact_output(
+            context,
+            "temporal.resolved_datetime",
+            "Current date and time",
+            json!({
+                "datetime": now.to_rfc3339_opts(SecondsFormat::Millis, true),
+                "date": now.date_naive().to_string(),
+                "timezone": "UTC",
+                "utc_offset": "+00:00",
+                "abbreviation": "UTC",
+                "unix_timestamp": now.timestamp(),
+                "unix_timestamp_millis": now.timestamp_millis(),
+                "resolved_at": now.to_rfc3339(),
+                "interpretation": { "kind": "clock", "timezone": "UTC" }
+            }),
+        )
+        .await
     }
 }
 #[async_trait]
 impl Tool for GetTimezone {
-    async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
-        let z = tz(a.get("timezone").and_then(Value::as_str).unwrap_or("UTC"))?;
-        let n = Utc::now().with_timezone(&z);
-        artifact_output(context, "temporal.resolved_datetime", "Current date and time in requested timezone", 
-            json!({"timezone":z.name(),"datetime":n.to_rfc3339(),"utc_offset":n.offset().to_string(),"abbreviation":n.format("%Z").to_string()}),
-        ).await
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        let timezone = tz(arguments
+            .get("timezone")
+            .and_then(Value::as_str)
+            .unwrap_or("UTC"))?;
+        let now = Utc::now().with_timezone(&timezone);
+        artifact_output(
+            context,
+            "temporal.resolved_datetime",
+            "Current date and time in requested timezone",
+            json!({
+                "datetime": now.to_rfc3339_opts(SecondsFormat::Millis, false),
+                "date": now.date_naive().to_string(),
+                "timezone": timezone.name(),
+                "utc_offset": now.offset().to_string(),
+                "abbreviation": now.format("%Z").to_string(),
+                "unix_timestamp": now.timestamp(),
+                "unix_timestamp_millis": now.timestamp_millis(),
+                "resolved_at": Utc::now().to_rfc3339(),
+                "interpretation": { "kind": "clock", "timezone": timezone.name() }
+            }),
+        )
+        .await
     }
 }
 #[async_trait]
 impl Tool for ConvertTimezone {
-    async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
-        let (source, parent, _) = resolve_datetime_artifact(context, &a, "datetime").await?;
-        let t = tz(req(&a, "to_timezone")?)?;
-        let d = source.with_timezone(&t);
-        artifact_output_with_parents(context, "temporal.resolved_datetime", "Timezone-converted datetime",
-            json!({"datetime":d.to_rfc3339_opts(SecondsFormat::Millis,false),"date":d.date_naive().to_string(),"timezone":t.name(),"utc_offset":d.offset().to_string(),"unix_timestamp":d.timestamp(),"unix_timestamp_millis":d.timestamp_millis(),"resolved_at":Utc::now().to_rfc3339()}),
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        let (source, parent, source_timezone) =
+            resolve_datetime_artifact(context, &arguments, "datetime").await?;
+        let target_timezone = tz(req(&arguments, "to_timezone")?)?;
+        let converted = source.with_timezone(&target_timezone);
+        let source_artifact = context
+            .artifacts
+            .as_ref()
+            .ok_or_else(|| {
+                ToolError::Configuration(
+                    "temporal tools require authenticated scoped artifact access".into(),
+                )
+            })?
+            .get(&parent)
+            .await
+            .map_err(|error| {
+                ToolError::Execution(format!("cannot access source datetime artifact: {error}"))
+            })?;
+        let derived_at = Utc::now().to_rfc3339();
+        artifact_output_with_parents(
+            context,
+            "temporal.resolved_datetime",
+            "Timezone-converted datetime",
+            json!({
+                "datetime": converted.to_rfc3339_opts(SecondsFormat::Millis, false),
+                "date": converted.date_naive().to_string(),
+                "timezone": target_timezone.name(),
+                "utc_offset": converted.offset().to_string(),
+                "abbreviation": converted.format("%Z").to_string(),
+                "unix_timestamp": converted.timestamp(),
+                "unix_timestamp_millis": converted.timestamp_millis(),
+                "original_expression": source_artifact.value.get("original_expression"),
+                "resolved_at": source_artifact.value.get("resolved_at"),
+                "interpretation": source_artifact.value.get("interpretation"),
+                "transformation": {
+                    "kind": "timezone_conversion",
+                    "source_timezone": source_timezone,
+                    "target_timezone": target_timezone.name(),
+                    "derived_at": derived_at
+                }
+            }),
             vec![parent],
-        ).await
+        )
+        .await
     }
 }
 #[async_trait]
@@ -329,10 +396,17 @@ impl Tool for ParseDateTime {
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
                     "timezone": z.name(),
+                    "utc_offset": local.offset().to_string(),
+                    "abbreviation": local.format("%Z").to_string(),
                     "unix_timestamp": d.timestamp(),
                     "unix_timestamp_millis": d.timestamp_millis(),
                     "original_expression": s,
-                    "resolved_at": resolved_at
+                    "resolved_at": resolved_at,
+                    "interpretation": {
+                        "kind": "parsed_expression",
+                        "timezone": z.name(),
+                        "original_expression": s
+                    }
                 }),
             })
             .await
@@ -440,6 +514,13 @@ mod tests {
         assert_eq!(v["datetime"], "2026-01-15T06:00:00.000-05:00");
         assert_eq!(v["timezone"], "America/New_York");
         assert_eq!(v["unix_timestamp"], 1768474800);
+        assert_eq!(v["original_expression"], "2026-01-15T12:00:00");
+        assert_eq!(v["interpretation"]["kind"], "parsed_expression");
+        assert_eq!(v["transformation"]["kind"], "timezone_conversion");
+        assert_eq!(v["transformation"]["source_timezone"], "Europe/Madrid");
+        assert_eq!(v["transformation"]["target_timezone"], "America/New_York");
+        assert!(v["resolved_at"].is_string());
+        assert!(v["transformation"]["derived_at"].is_string());
     }
     #[tokio::test]
     async fn leap_day_difference() {
@@ -588,7 +669,11 @@ impl Tool for ParseDate {
             json!({
                 "date": date.to_string(),
                 "original_expression": expression,
-                "resolved_at": Utc::now().to_rfc3339()
+                "resolved_at": Utc::now().to_rfc3339(),
+                "interpretation": {
+                    "kind": "parsed_date",
+                    "original_expression": expression
+                }
             }),
         )
         .await
