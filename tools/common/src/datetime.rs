@@ -232,7 +232,7 @@ mod tests {
         use std::sync::Arc;
 
         let store = Arc::new(InMemoryArtifactStore::new());
-        let registry = ToolRegistry::new(store.clone());
+        let mut registry = ToolRegistry::new(store.clone());
         registry
             .register(
                 agent_runtime::ToolDefinition {
