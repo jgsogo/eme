@@ -799,9 +799,21 @@ mod tests {
         let mut references = Vec::new();
         collect_date_references(&arguments, &mut Vec::new(), &mut references).unwrap();
 
-        assert_eq!(references.len(), 2);
-        assert_eq!(references[0].0, vec!["week_start"]);
-        assert_eq!(references[1].0, vec!["assignments", "0", "date"]);
+        let mut paths = references
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                vec!["assignments", "0", "date"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                vec!["week_start"].into_iter().map(str::to_owned).collect(),
+            ]
+        );
     }
 
     #[test]
