@@ -1,5 +1,5 @@
 name = "common.calendar.get_holidays"
-description = "Retrieve official public holidays or school holidays for a country and range bounded by resolved temporal artifacts. Returns a temporal.holidays artifact."
+description = "Retrieve official public holidays or school holidays for a country and range bounded by temporal.resolved_date artifacts. Returns a temporal.holidays artifact."
 
 [parameters]
 type = "object"
