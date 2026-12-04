@@ -41,13 +41,15 @@ pub fn register_tools(registry: &mut ToolRegistry) -> Result<(), ConfigError> {
 
 #[cfg(test)]
 mod tests {
+    use agent_artifacts::InMemoryArtifactStore;
     use agent_runtime::ToolRegistry;
+    use std::sync::Arc;
 
     use super::register_tools;
 
     #[test]
     fn registers_separate_read_and_control_tools() {
-        let mut registry = ToolRegistry::new();
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         register_tools(&mut registry).unwrap();
 
         for name in [
