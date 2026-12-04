@@ -781,10 +781,10 @@ mod tests {
     }
 
     #[test]
-    fn date_arguments_require_resolved_datetime_artifacts() {
+    fn date_arguments_require_resolved_date_artifacts() {
         let reference = serde_json::json!({
             "id": "00000000-0000-0000-0000-000000000001",
-            "type_id": "temporal.resolved_datetime",
+            "type_id": "temporal.resolved_date",
             "schema_version": 1,
             "revision": 1
         });
