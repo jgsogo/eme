@@ -7,6 +7,30 @@ use agent_runtime::{ToolContext, ToolError};
 use chrono::Utc;
 use serde_json::{Value, json};
 
+pub(crate) fn ensure_artifact_context(context: &ToolContext) -> Result<(), ToolError> {
+    if context.artifacts.is_none() {
+        return Err(ToolError::Configuration(
+            "Google Calendar tools require authenticated scoped artifact access".into(),
+        ));
+    }
+    if context.conversation_id.is_none() && context.run_id.is_none() {
+        return Err(ToolError::Configuration(
+            "Google Calendar tools require a trusted conversation or run scope".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn public_calendar_event(event: &Value) -> Value {
+    let mut output = serde_json::Map::new();
+    for field in ["id", "summary", "description", "location", "start", "end", "status", "updated", "htmlLink"] {
+        if let Some(value) = event.get(field) {
+            output.insert(field.into(), value.clone());
+        }
+    }
+    Value::Object(output)
+}
+
 pub(crate) async fn create_artifact(
     context: &ToolContext,
     type_id: &str,
