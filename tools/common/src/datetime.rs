@@ -272,7 +272,7 @@ mod tests {
         // conversation. Re-parsing a relative date in that later run could change it.
         let reference = serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
         let later_run_access = agent_artifacts::ArtifactAccess::new(
-            store,
+            store.clone(),
             agent_artifacts::ArtifactAccessContext {
                 principal_id: "user-1".into(),
                 conversation_id: Some("conversation-1".into()),
