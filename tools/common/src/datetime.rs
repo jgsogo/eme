@@ -359,6 +359,16 @@ mod tests {
                 ParseDateTime,
             )
             .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_date".into(),
+                    description: "Parse a calendar date".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDate,
+            )
+            .unwrap();
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
@@ -384,10 +394,11 @@ mod tests {
             } else {
                 "UTC"
             };
+            let parser = if name == "date_info" { "parse_date" } else { "parse_datetime" };
             let parsed = registry
                 .execute(
                     &context,
-                    "parse_datetime",
+                    parser,
                     json!({"value": raw, "timezone": timezone}),
                 )
                 .await
