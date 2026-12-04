@@ -264,7 +264,11 @@ mod tests {
         let result: Value = serde_json::from_str(&result).unwrap();
         let reference = result["artifact"]["reference"].clone();
         let inspected = registry
-            .execute(&context, "artifact.inspect", json!({"reference": reference}))
+            .execute(
+                &context,
+                "artifact.inspect",
+                json!({"reference": reference}),
+            )
             .await
             .unwrap();
         serde_json::from_str::<Value>(&inspected).unwrap()["preview"].clone()
