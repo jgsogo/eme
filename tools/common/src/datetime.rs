@@ -645,7 +645,11 @@ impl Tool for ParseDate {
             json!({
                 "date": date.to_string(),
                 "original_expression": expression,
-                "resolved_at": Utc::now().to_rfc3339()
+                "resolved_at": Utc::now().to_rfc3339(),
+                "interpretation": {
+                    "kind": "parsed_date",
+                    "original_expression": expression
+                }
             }),
         ).await
     }
