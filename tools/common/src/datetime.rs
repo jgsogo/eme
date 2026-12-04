@@ -3,7 +3,9 @@
 mod types;
 pub(crate) use types::*;
 
-use agent_artifacts::{ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact};
+use agent_artifacts::{
+    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
@@ -71,30 +73,50 @@ pub(crate) async fn artifact_output_with_parents(
     output(json!({ "artifact": descriptor }))
 }
 
-
 pub(crate) async fn resolve_datetime_artifact(
     context: &ToolContext,
     arguments: &Value,
     name: &str,
 ) -> Result<(DateTime<Utc>, ArtifactRef, String), ToolError> {
-    let reference: ArtifactRef = serde_json::from_value(
-        arguments.get(name).cloned().ok_or_else(|| {
-            ToolError::Execution(format!("'{name}' must be a temporal.resolved_datetime artifact reference"))
-        })?,
-    ).map_err(|error| ToolError::Execution(format!("invalid artifact reference '{name}': {error}")))?;
+    let reference: ArtifactRef =
+        serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
+            ToolError::Execution(format!(
+                "'{name}' must be a temporal.resolved_datetime artifact reference"
+            ))
+        })?)
+        .map_err(|error| {
+            ToolError::Execution(format!("invalid artifact reference '{name}': {error}"))
+        })?;
     if reference.type_id != "temporal.resolved_datetime" {
-        return Err(ToolError::Execution(format!("'{name}' must reference temporal.resolved_datetime")));
+        return Err(ToolError::Execution(format!(
+            "'{name}' must reference temporal.resolved_datetime"
+        )));
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Configuration("temporal tools require authenticated scoped artifact access".into())
+        ToolError::Configuration(
+            "temporal tools require authenticated scoped artifact access".into(),
+        )
     })?;
-    let artifact = access.get(&reference).await
-        .map_err(|error| ToolError::Execution(format!("cannot access '{name}' artifact: {error}")))?;
-    let datetime = artifact.value.get("datetime").and_then(Value::as_str)
+    let artifact = access.get(&reference).await.map_err(|error| {
+        ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
+    })?;
+    let datetime = artifact
+        .value
+        .get("datetime")
+        .and_then(Value::as_str)
         .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no datetime")))?;
-    let timezone = artifact.value.get("timezone").and_then(Value::as_str).unwrap_or("UTC").to_owned();
+    let timezone = artifact
+        .value
+        .get("timezone")
+        .and_then(Value::as_str)
+        .unwrap_or("UTC")
+        .to_owned();
     let instant = DateTime::parse_from_rfc3339(datetime)
-        .map_err(|error| ToolError::Execution(format!("'{name}' artifact contains an invalid datetime: {error}")))?
+        .map_err(|error| {
+            ToolError::Execution(format!(
+                "'{name}' artifact contains an invalid datetime: {error}"
+            ))
+        })?
         .with_timezone(&Utc);
     Ok((instant, reference, timezone))
 }
@@ -104,24 +126,46 @@ pub(crate) async fn resolve_date_artifact(
     arguments: &Value,
     name: &str,
 ) -> Result<(NaiveDate, ArtifactRef), ToolError> {
-    let reference: ArtifactRef = serde_json::from_value(
-        arguments.get(name).cloned().ok_or_else(|| {
-            ToolError::Execution(format!("'{name}' must be a temporal.resolved_datetime artifact reference"))
-        })?,
-    ).map_err(|error| ToolError::Execution(format!("invalid artifact reference '{name}': {error}")))?;
+    let reference: ArtifactRef =
+        serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
+            ToolError::Execution(format!(
+                "'{name}' must be a temporal.resolved_datetime artifact reference"
+            ))
+        })?)
+        .map_err(|error| {
+            ToolError::Execution(format!("invalid artifact reference '{name}': {error}"))
+        })?;
     if reference.type_id != "temporal.resolved_datetime" {
-        return Err(ToolError::Execution(format!("'{name}' must reference temporal.resolved_datetime")));
+        return Err(ToolError::Execution(format!(
+            "'{name}' must reference temporal.resolved_datetime"
+        )));
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Configuration("temporal tools require authenticated scoped artifact access".into())
+        ToolError::Configuration(
+            "temporal tools require authenticated scoped artifact access".into(),
+        )
     })?;
-    let artifact = access.get(&reference).await
-        .map_err(|error| ToolError::Execution(format!("cannot access '{name}' artifact: {error}")))?;
-    let date = artifact.value.get("date").and_then(Value::as_str)
-        .or_else(|| artifact.value.get("datetime").and_then(Value::as_str).filter(|s| s.len() >= 10).map(|s| &s[..10]))
+    let artifact = access.get(&reference).await.map_err(|error| {
+        ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
+    })?;
+    let date = artifact
+        .value
+        .get("date")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            artifact
+                .value
+                .get("datetime")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() >= 10)
+                .map(|s| &s[..10])
+        })
         .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no date")))?;
-    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
-        .map_err(|error| ToolError::Execution(format!("'{name}' artifact contains an invalid date: {error}")))?;
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|error| {
+        ToolError::Execution(format!(
+            "'{name}' artifact contains an invalid date: {error}"
+        ))
+    })?;
     Ok((date, reference))
 }
 
