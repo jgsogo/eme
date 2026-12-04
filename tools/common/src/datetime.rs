@@ -514,6 +514,13 @@ mod tests {
         assert_eq!(v["datetime"], "2026-01-15T06:00:00.000-05:00");
         assert_eq!(v["timezone"], "America/New_York");
         assert_eq!(v["unix_timestamp"], 1768474800);
+        assert_eq!(v["original_expression"], "2026-01-15T12:00:00");
+        assert_eq!(v["interpretation"]["kind"], "parsed_expression");
+        assert_eq!(v["transformation"]["kind"], "timezone_conversion");
+        assert_eq!(v["transformation"]["source_timezone"], "Europe/Madrid");
+        assert_eq!(v["transformation"]["target_timezone"], "America/New_York");
+        assert!(v["resolved_at"].is_string());
+        assert!(v["transformation"]["derived_at"].is_string());
     }
     #[tokio::test]
     async fn leap_day_difference() {
