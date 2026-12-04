@@ -26,12 +26,6 @@ fn optional_string<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
         .filter(|value| !value.trim().is_empty())
 }
 
-fn parse_date(arguments: &Value, name: &str) -> Result<NaiveDate, ToolError> {
-    let value = required_string(arguments, name)?;
-    NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map_err(|error| ToolError::Execution(format!("'{name}' must use YYYY-MM-DD: {error}")))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HolidayKind {
     Public,
@@ -162,25 +156,12 @@ impl Tool for GetHolidays {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn args() -> Value {
-        json!({
-            "holiday_type": "school",
-            "country_code": "ES",
-            "subdivision_code": "ES-CL",
-            "valid_from": "2026-01-01",
-            "valid_to": "2026-12-31",
-            "language_code": "ES"
-        })
-    }
 
     #[test]
-    fn accepts_valid_date_range() {
-        let arguments = args();
+    fn accepts_supported_holiday_types() {
         assert_eq!(
-            parse_date(&arguments, "valid_from").unwrap().to_string(),
-            "2026-01-01"
+            HolidayKind::from_str("public").unwrap(),
+            HolidayKind::Public
         );
         assert_eq!(
             HolidayKind::from_str("school").unwrap(),
@@ -195,11 +176,8 @@ mod tests {
 
     #[test]
     fn rejects_reversed_date_range() {
-        let mut arguments = args();
-        arguments["valid_from"] = json!("2026-12-31");
-        arguments["valid_to"] = json!("2026-01-01");
-        let from = parse_date(&arguments, "valid_from").unwrap();
-        let to = parse_date(&arguments, "valid_to").unwrap();
+        let from = NaiveDate::parse_from_str("2026-12-31", "%Y-%m-%d").unwrap();
+        let to = NaiveDate::parse_from_str("2026-01-01", "%Y-%m-%d").unwrap();
         assert!(to < from);
     }
 

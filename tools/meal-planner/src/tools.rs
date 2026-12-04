@@ -129,12 +129,12 @@ fn collect_date_references(
                     let reference: ArtifactRef =
                         serde_json::from_value(child.clone()).map_err(|error| {
                             failure(format!(
-                                "'{key}' must be a temporal.resolved_datetime artifact reference: {error}"
+                                "'{key}' must be a temporal.resolved_date artifact reference: {error}"
                             ))
                         })?;
-                    if reference.type_id != "temporal.resolved_datetime" {
+                    if reference.type_id != "temporal.resolved_date" {
                         return Err(failure(format!(
-                            "'{key}' must reference temporal.resolved_datetime"
+                            "'{key}' must reference temporal.resolved_date"
                         )));
                     }
                     references.push((path.clone(), reference));
@@ -206,17 +206,7 @@ async fn resolve_date_fields(ctx: &ToolContext, mut arguments: Value) -> Result<
             .value
             .get("date")
             .and_then(Value::as_str)
-            .or_else(|| {
-                artifact
-                    .value
-                    .get("datetime")
-                    .and_then(Value::as_str)
-                    .filter(|value| value.len() >= 10)
-                    .map(|value| &value[..10])
-            })
-            .ok_or_else(|| {
-                failure("temporal.resolved_datetime artifact does not contain a date")
-            })?;
+            .ok_or_else(|| failure("temporal.resolved_date artifact does not contain a date"))?;
         let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|error| {
             failure(format!(
                 "temporal artifact contains an invalid date: {error}"
@@ -785,10 +775,10 @@ mod tests {
     }
 
     #[test]
-    fn date_arguments_require_resolved_datetime_artifacts() {
+    fn date_arguments_require_resolved_date_artifacts() {
         let reference = serde_json::json!({
             "id": "00000000-0000-0000-0000-000000000001",
-            "type_id": "temporal.resolved_datetime",
+            "type_id": "temporal.resolved_date",
             "schema_version": 1,
             "revision": 1
         });
