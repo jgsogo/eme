@@ -2,10 +2,9 @@
 
 use crate::{
     GoogleCalendarRuntimeConfig,
-    artifacts::{artifact_response, create_artifact, resolve_datetime_artifact},
+    artifacts::{artifact_response, create_artifact, ensure_artifact_context, resolve_datetime_artifact},
     calendar::GoogleCalendarClient,
 };
-use agent_artifacts::ArtifactRef;
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::DateTime;
@@ -22,6 +21,7 @@ impl GoogleCalendarCheckAvailability {
 #[async_trait]
 impl Tool for GoogleCalendarCheckAvailability {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id = required_string(&arguments, "calendar_id")?;
         let (time_min, start_ref) =
             resolve_datetime_artifact(context, &arguments, "start_artifact", "google_check_availability").await?;
