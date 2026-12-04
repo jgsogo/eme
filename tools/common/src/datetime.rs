@@ -395,12 +395,13 @@ mod tests {
                 "UTC"
             };
             let parser = if name == "date_info" { "parse_date" } else { "parse_datetime" };
+            let parser_arguments = if name == "date_info" {
+                json!({"value": raw})
+            } else {
+                json!({"value": raw, "timezone": timezone})
+            };
             let parsed = registry
-                .execute(
-                    &context,
-                    parser,
-                    json!({"value": raw, "timezone": timezone}),
-                )
+                .execute(&context, parser, parser_arguments)
                 .await
                 .unwrap();
             let parsed: Value = serde_json::from_str(&parsed).unwrap();
