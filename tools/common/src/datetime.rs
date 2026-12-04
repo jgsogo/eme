@@ -139,10 +139,24 @@ impl Tool for ParseDateTime {
                 "datetime parsing requires authenticated scoped artifact access".into(),
             )
         })?;
-        let run_id = context.run_id.ok_or_else(|| {
-            ToolError::Configuration("datetime parsing requires a trusted run scope".into())
-        })?;
-        let scope = ArtifactScope::Run { run_id };
+        let (scope, expires_at) = if let Some(conversation_id) = &context.conversation_id {
+            (
+                ArtifactScope::Conversation {
+                    conversation_id: conversation_id.clone(),
+                },
+                None,
+            )
+        } else {
+            let run_id = context.run_id.ok_or_else(|| {
+                ToolError::Configuration(
+                    "datetime parsing requires a trusted conversation or run scope".into(),
+                )
+            })?;
+            (
+                ArtifactScope::Run { run_id },
+                Some(Utc::now() + chrono::Duration::hours(24)),
+            )
+        };
         let descriptor = access
             .create(NewArtifact {
                 type_id: "temporal.resolved_datetime".into(),
@@ -151,14 +165,14 @@ impl Tool for ParseDateTime {
                 scope,
                 provenance: ArtifactProvenance {
                     source: "common.datetime.parse_datetime".into(),
-                    run_id: Some(run_id),
+                    run_id: context.run_id,
                     parents: Vec::new(),
                 },
                 validation: ArtifactValidation::Validated,
-                // Parsed values are workflow intermediates, not durable conversation
-                // state. Run scope prevents reuse by later runs; expiry also bounds
-                // their physical retention in the durable store.
-                expires_at: Some(Utc::now() + chrono::Duration::hours(24)),
+                // A resolved date is conversation context: later turns must reuse
+                // the original interpretation instead of re-parsing a relative date.
+                // One-shot executions without a conversation remain run-scoped.
+                expires_at,
                 value: json!({
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
@@ -217,8 +231,8 @@ mod tests {
         use agent_runtime::{ToolDispatcher, ToolRegistry};
         use std::sync::Arc;
 
-        let mut registry =
-            ToolRegistry::new().with_artifact_store(Arc::new(InMemoryArtifactStore::new()));
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let registry = ToolRegistry::new(store.clone());
         registry
             .register(
                 agent_runtime::ToolDefinition {
@@ -252,6 +266,26 @@ mod tests {
             "temporal.resolved_datetime"
         );
         assert_eq!(result["artifact"]["validation"], "validated");
-        assert!(result["artifact"]["expires_at"].is_string());
+        assert!(result["artifact"]["expires_at"].is_null());
+
+        // The resolved value must remain available to a later run in the same
+        // conversation. Re-parsing a relative date in that later run could change it.
+        let reference = serde_json::from_value(result["artifact"]["reference"].clone()).unwrap();
+        let later_run_access = agent_artifacts::ArtifactAccess::new(
+            store,
+            agent_artifacts::ArtifactAccessContext {
+                principal_id: "user-1".into(),
+                conversation_id: Some("conversation-1".into()),
+                run_id: Some(uuid::Uuid::new_v4()),
+            },
+        );
+        let artifact = later_run_access.get(&reference).await.unwrap();
+        assert_eq!(artifact.value["date"], "2026-12-02");
+        assert_eq!(
+            artifact.metadata.scope,
+            ArtifactScope::Conversation {
+                conversation_id: "conversation-1".into()
+            }
+        );
     }
 }
