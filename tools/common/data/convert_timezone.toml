@@ -1,13 +1,15 @@
 name = "common.datetime.convert_timezone"
-description = "Convert an RFC 3339 or local datetime between IANA timezones. Returns a temporal.resolved_datetime artifact reference."
+description = "Convert a previously resolved datetime artifact into another IANA timezone. Pass the artifact reference returned by parse_datetime or current_datetime; returns a derived temporal.resolved_datetime artifact."
 
 [parameters]
 type = "object"
-required = ["datetime", "from_timezone", "to_timezone"]
+required = ["datetime", "to_timezone"]
 additionalProperties = false
 [parameters.properties.datetime]
-type = "string"
-[parameters.properties.from_timezone]
-type = "string"
+type = "object"
+description = "Artifact reference to temporal.resolved_datetime."
+[parameters.properties.datetime.required]
+type = "array"
+items = { type = "string" }
 [parameters.properties.to_timezone]
 type = "string"
