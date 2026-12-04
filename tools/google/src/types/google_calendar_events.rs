@@ -2,7 +2,7 @@
 
 use crate::{
     GoogleCalendarRuntimeConfig,
-    artifacts::{artifact_response, create_artifact, resolve_datetime_artifact},
+    artifacts::{artifact_response, create_artifact, ensure_artifact_context, public_calendar_event, resolve_datetime_artifact},
     calendar::GoogleCalendarClient,
 };
 use agent_artifacts::ArtifactRef;
@@ -23,6 +23,7 @@ impl GoogleCalendarEvents {
 #[async_trait]
 impl Tool for GoogleCalendarEvents {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        ensure_artifact_context(context)?;
         let calendar_id = required_string(&arguments, "calendar_id")?;
         let (time_min, start_ref) =
             resolve_datetime_artifact(context, &arguments, "start_artifact", "google_calendar_events").await?;
@@ -61,7 +62,7 @@ impl Tool for GoogleCalendarEvents {
                 format!("Google Calendar event: {}", event.get("summary").and_then(Value::as_str).unwrap_or(event_id)),
                 "google.calendar.list_events".into(),
                 vec![start_ref.clone(), end_ref.clone()],
-                json!({ "calendar_id": public_calendar_id, "event": event }),
+                json!({ "calendar_id": public_calendar_id, "event": public_calendar_event(event) }),
             ).await?;
             let reference: ArtifactRef = serde_json::from_value(descriptor["reference"].clone())
                 .map_err(|error| ToolError::Execution(error.to_string()))?;
@@ -73,12 +74,13 @@ impl Tool for GoogleCalendarEvents {
             "google.calendar_event_collection",
             "Google Calendar events in the requested interval".into(),
             "google.calendar.list_events".into(),
-            event_refs,
+            event_refs.clone(),
             json!({
                 "calendar_id": public_calendar_id,
                 "time_min": time_min,
                 "time_max": time_max,
                 "event_count": events.get("event_count").cloned().unwrap_or(json!(0)),
+                "events": event_refs,
             }),
         ).await?;
         artifact_response(collection)
