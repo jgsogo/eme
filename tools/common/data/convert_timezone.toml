@@ -16,8 +16,5 @@ type = "string"
 type = "integer"
 [parameters.properties.datetime.properties.revision]
 type = "integer"
-description = "Artifact reference to temporal.resolved_datetime."
-type = "array"
-items = { type = "string" }
 [parameters.properties.to_timezone]
 type = "string"
