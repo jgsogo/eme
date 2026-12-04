@@ -27,7 +27,11 @@ async fn resolve_at_artifact(
     context: &ToolContext,
     arguments: &mut Value,
 ) -> Result<(), ToolError> {
-    let Some(value) = arguments.get("at").filter(|value| !value.is_null()).cloned() else {
+    let Some(value) = arguments
+        .get("at")
+        .filter(|value| !value.is_null())
+        .cloned()
+    else {
         return Ok(());
     };
     let reference: ArtifactRef = serde_json::from_value(value).map_err(|error| {
@@ -46,7 +50,9 @@ async fn resolve_at_artifact(
         )
     })?;
     let artifact = access.get(&reference).await.map_err(|error| {
-        ToolError::Execution(format!("cannot access scheduled execution datetime: {error}"))
+        ToolError::Execution(format!(
+            "cannot access scheduled execution datetime: {error}"
+        ))
     })?;
     if artifact.metadata.validation != ArtifactValidation::Validated {
         return Err(ToolError::Execution(
@@ -67,16 +73,14 @@ async fn resolve_at_artifact(
             "temporal.resolved_datetime artifact contains an invalid datetime: {error}"
         ))
     })?;
-    if artifact.value.get("unix_timestamp").and_then(Value::as_i64)
-        != Some(parsed.timestamp())
-    {
+    if artifact.value.get("unix_timestamp").and_then(Value::as_i64) != Some(parsed.timestamp()) {
         return Err(ToolError::Execution(
             "temporal.resolved_datetime artifact has inconsistent timestamp metadata".into(),
         ));
     }
-    let object = arguments.as_object_mut().ok_or_else(|| {
-        ToolError::Execution("task arguments must be a JSON object".into())
-    })?;
+    let object = arguments
+        .as_object_mut()
+        .ok_or_else(|| ToolError::Execution("task arguments must be a JSON object".into()))?;
     object.insert("at".into(), Value::String(parsed.to_rfc3339()));
     Ok(())
 }
@@ -123,13 +127,10 @@ impl Tool for TaskRemove {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_artifacts::{
-        ArtifactProvenance, ArtifactScope, InMemoryArtifactStore, NewArtifact,
-    };
+    use agent_artifacts::{ArtifactProvenance, ArtifactScope, InMemoryArtifactStore, NewArtifact};
     use agent_runtime::{ToolDefinition, ToolDispatcher, ToolRegistry};
     use chrono::{SecondsFormat, Utc};
     use std::{fs, sync::Arc};
@@ -145,9 +146,10 @@ mod tests {
             _arguments: Value,
         ) -> Result<String, ToolError> {
             let now = Utc::now() + chrono::Duration::hours(1);
-            let access = context.artifacts.as_ref().ok_or_else(|| {
-                ToolError::Configuration("artifact access is required".into())
-            })?;
+            let access = context
+                .artifacts
+                .as_ref()
+                .ok_or_else(|| ToolError::Configuration("artifact access is required".into()))?;
             let descriptor = access
                 .create(NewArtifact {
                     type_id: "temporal.resolved_datetime".into(),
@@ -247,8 +249,10 @@ mod tests {
     #[tokio::test]
     async fn one_time_tasks_reject_raw_timestamps() {
         let mut arguments = json!({"at": "2026-12-04T10:00:00Z"});
-        assert!(resolve_at_artifact(&ToolContext::default(), &mut arguments)
-            .await
-            .is_err());
+        assert!(
+            resolve_at_artifact(&ToolContext::default(), &mut arguments)
+                .await
+                .is_err()
+        );
     }
 }
