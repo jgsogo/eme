@@ -226,7 +226,12 @@ impl Tool for CurrentDateTime {
 #[async_trait]
 impl Tool for GetTimezone {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
-        let timezone = tz(arguments.get("timezone").and_then(Value::as_str).unwrap_or("UTC"))?;
+        let timezone = tz(
+            arguments
+                .get("timezone")
+                .and_then(Value::as_str)
+                .unwrap_or("UTC"),
+        )?;
         let now = Utc::now().with_timezone(&timezone);
         artifact_output(
             context,
@@ -240,7 +245,7 @@ impl Tool for GetTimezone {
                 "abbreviation": now.format("%Z").to_string(),
                 "unix_timestamp": now.timestamp(),
                 "unix_timestamp_millis": now.timestamp_millis(),
-                "resolved_at": now.to_rfc3339(),
+                "resolved_at": Utc::now().to_rfc3339(),
                 "interpretation": { "kind": "clock", "timezone": timezone.name() }
             }),
         )
@@ -257,10 +262,18 @@ impl Tool for ConvertTimezone {
         let source_artifact = context
             .artifacts
             .as_ref()
-            .ok_or_else(|| ToolError::Configuration("temporal tools require authenticated scoped artifact access".into()))?
+            .ok_or_else(|| {
+                ToolError::Configuration(
+                    "temporal tools require authenticated scoped artifact access".into(),
+                )
+            })?
             .get(&parent)
             .await
-            .map_err(|error| ToolError::Execution(format!("cannot access source datetime artifact: {error}")))?;
+            .map_err(|error| {
+                ToolError::Execution(format!(
+                    "cannot access source datetime artifact: {error}"
+                ))
+            })?;
         let derived_at = Utc::now().to_rfc3339();
         artifact_output_with_parents(
             context,
