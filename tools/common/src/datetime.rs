@@ -355,7 +355,7 @@ mod tests {
     use agent_runtime::{ToolDefinition, ToolDispatcher, ToolRegistry};
     use std::sync::Arc;
 
-    async fn execute<T: Tool + 'static>(name: &str, tool: T, arguments: Value) -> Value {
+    async fn execute<T: Tool + 'static>(name: &str, tool: T, mut arguments: Value) -> Value {
         let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
         registry
             .register(
