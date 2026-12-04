@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 fn output(v: Value) -> Result<String, ToolError> {
     serde_json::to_string_pretty(&v).map_err(|e| ToolError::Execution(e.to_string()))
 }
-async fn artifact_output(
+pub(crate) async fn artifact_output(
     context: &ToolContext,
     type_id: &str,
     description: &str,
