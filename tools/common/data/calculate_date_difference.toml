@@ -7,7 +7,23 @@ required = ["start", "end"]
 additionalProperties = false
 [parameters.properties.start]
 type = "object"
-description = "Artifact reference to temporal.resolved_datetime."
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.start.properties.id]
+type = "string"
+[parameters.properties.start.properties.type_id]
+type = "string"
+[parameters.properties.start.properties.schema_version]
+type = "integer"
+[parameters.properties.start.properties.revision]
+type = "integer"
 [parameters.properties.end]
 type = "object"
-description = "Artifact reference to temporal.resolved_datetime."
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.end.properties.id]
+type = "string"
+[parameters.properties.end.properties.type_id]
+type = "string"
+[parameters.properties.end.properties.schema_version]
+type = "integer"
+[parameters.properties.end.properties.revision]
+type = "integer"
