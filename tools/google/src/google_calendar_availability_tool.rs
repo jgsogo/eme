@@ -83,7 +83,11 @@ impl Tool for GoogleCalendarCheckAvailability {
             )
             .await
             .map_err(|error| ToolError::Execution(error.to_string()))?;
-        let busy = busy_intervals(&events).map_err(|error| ToolError::Execution(format!("cannot determine calendar availability safely: {error}")))?;
+        let busy = busy_intervals(&events).map_err(|error| {
+            ToolError::Execution(format!(
+                "cannot determine calendar availability safely: {error}"
+            ))
+        })?;
         let descriptor = create_artifact(
             context,
             "google.calendar_availability",
