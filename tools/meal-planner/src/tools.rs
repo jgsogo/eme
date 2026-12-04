@@ -560,6 +560,7 @@ pub fn register_tools(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use super::*;
     use agent_artifacts::InMemoryArtifactStore;
     #[test]
