@@ -285,8 +285,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let later_run_inspection: Value =
-            serde_json::from_str(&later_run_inspection).unwrap();
+        let later_run_inspection: Value = serde_json::from_str(&later_run_inspection).unwrap();
         assert_eq!(later_run_inspection["preview"]["date"], "2026-12-02");
 
         let one_shot_run_id = uuid::Uuid::new_v4();
@@ -317,8 +316,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let one_shot_inspection: Value =
-            serde_json::from_str(&one_shot_inspection).unwrap();
+        let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
 }
