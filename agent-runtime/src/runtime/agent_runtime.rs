@@ -1061,7 +1061,9 @@ mod external_run_id_tests {
     async fn run_with_history_keeps_previous_messages_and_appends_new_input() {
         let runtime = AgentRuntime::new(
             Arc::new(FixedModel),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let agent = Agent {
@@ -1105,7 +1107,9 @@ mod external_run_id_tests {
     async fn run_with_id_preserves_the_callers_identifier_in_result_and_events() {
         let runtime = AgentRuntime::new(
             Arc::new(FixedModel),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let agent = Agent {
@@ -1168,7 +1172,9 @@ mod family_context_tests {
         let model = Arc::new(CapturingModel(Mutex::new(None)));
         let runtime = AgentRuntime::new(
             model.clone(),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let agent = Agent {
@@ -1255,7 +1261,9 @@ mod family_context_tests {
         let model = Arc::new(CapturingModel(Mutex::new(None)));
         let runtime = AgentRuntime::new(
             model.clone(),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let agent = Agent {
@@ -1572,7 +1580,9 @@ mod checkpoint_resume_tests {
         });
         let runtime = AgentRuntime::new(
             model.clone(),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let run_id = Uuid::new_v4();
@@ -1611,7 +1621,9 @@ mod checkpoint_resume_tests {
         });
         let runtime = AgentRuntime::new(
             model.clone(),
-            Arc::new(ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()))),
+            Arc::new(ToolRegistry::new(Arc::new(
+                agent_artifacts::InMemoryArtifactStore::new(),
+            ))),
             Arc::new(AllowListPolicy::new(Vec::<String>::new())),
         );
         let run_id = Uuid::new_v4();
