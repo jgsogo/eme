@@ -14,6 +14,24 @@ fn required_string<'a>(value: &'a Value, type_id: &str, name: &str) -> Result<&'
         .ok_or_else(|| format!("'{type_id}' payload requires non-empty '{name}'"))
 }
 
+
+fn validate_original_expression(value: &Value, type_id: &str) -> Result<(), String> {
+    let original = required_string(value, type_id, "original_expression")?;
+    let interpretation_original = value
+        .pointer("/interpretation/original_expression")
+        .and_then(Value::as_str)
+        .filter(|field| !field.is_empty())
+        .ok_or_else(|| {
+            format!("'{type_id}' payload requires non-empty 'interpretation.original_expression'")
+        })?;
+    if interpretation_original != original {
+        return Err(format!(
+            "'{type_id}' interpretation.original_expression must match original_expression"
+        ));
+    }
+    Ok(())
+}
+
 /// Validate the complete schema-v1 payload for date and datetime references.
 ///
 /// This lives in the artifact domain crate so every consumer applies the same
@@ -33,7 +51,7 @@ pub fn validate_temporal_reference(
         "temporal.resolved_date" => {
             NaiveDate::parse_from_str(required_string(value, type_id, "date")?, "%Y-%m-%d")
                 .map_err(|error| format!("invalid resolved date: {error}"))?;
-            required_string(value, type_id, "original_expression")?;
+            validate_original_expression(value, type_id)?;
             DateTime::parse_from_rfc3339(required_string(value, type_id, "resolved_at")?)
                 .map_err(|error| format!("invalid resolved_at: {error}"))?;
             if value
@@ -82,7 +100,7 @@ pub fn validate_temporal_reference(
                 DateTime::parse_from_rfc3339(resolved_at)
                     .map_err(|error| format!("invalid resolved_at: {error}"))?;
             }
-            required_string(value, type_id, "original_expression")?;
+            validate_original_expression(value, type_id)?;
             let kind = value
                 .pointer("/interpretation/kind")
                 .and_then(Value::as_str)
@@ -136,11 +154,61 @@ mod tests {
             "resolved_at": "2026-12-05T11:00:00Z",
             "interpretation": {
                 "kind": "parsed_expression",
-                "timezone": "Europe/Madrid"
+                "timezone": "Europe/Madrid",
+                "original_expression": "today at noon"
             }
         });
 
         assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &value).is_ok());
+    }
+
+
+    #[test]
+    fn requires_nested_original_expression_to_match_for_dates_and_datetimes() {
+        let date = json!({
+            "date": "2026-12-05",
+            "original_expression": "next Friday",
+            "resolved_at": "2026-12-05T11:00:00Z",
+            "interpretation": {
+                "kind": "parsed_date",
+                "original_expression": "next Friday"
+            }
+        });
+        assert!(validate_temporal_reference("temporal.resolved_date", 1, &date).is_ok());
+
+        let mut missing_date = date.clone();
+        missing_date["interpretation"].as_object_mut().unwrap().remove("original_expression");
+        assert!(validate_temporal_reference("temporal.resolved_date", 1, &missing_date).is_err());
+
+        let mut mismatched_date = date.clone();
+        mismatched_date["interpretation"]["original_expression"] = json!("tomorrow");
+        assert!(validate_temporal_reference("temporal.resolved_date", 1, &mismatched_date).is_err());
+
+        let datetime = json!({
+            "datetime": "2026-12-05T12:00:00+01:00",
+            "date": "2026-12-05",
+            "timezone": "Europe/Madrid",
+            "utc_offset": "+01:00",
+            "abbreviation": "CET",
+            "unix_timestamp": 1796468400_i64,
+            "unix_timestamp_millis": 1796468400000_i64,
+            "original_expression": "today at noon",
+            "resolved_at": "2026-12-05T11:00:00Z",
+            "interpretation": {
+                "kind": "parsed_expression",
+                "timezone": "Europe/Madrid",
+                "original_expression": "today at noon"
+            }
+        });
+        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &datetime).is_ok());
+
+        let mut missing_datetime = datetime.clone();
+        missing_datetime["interpretation"].as_object_mut().unwrap().remove("original_expression");
+        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &missing_datetime).is_err());
+
+        let mut mismatched_datetime = datetime;
+        mismatched_datetime["interpretation"]["original_expression"] = json!("tomorrow at noon");
+        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &mismatched_datetime).is_err());
     }
 
     #[test]
