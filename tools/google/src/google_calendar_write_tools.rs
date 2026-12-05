@@ -539,7 +539,7 @@ mod artifact_tests {
                         "unix_timestamp_millis": 1796200200000_i64,
                         "original_expression": "2026-12-02 09:30",
                         "resolved_at": "2026-12-01T12:00:00Z",
-                        "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
+                        "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid", "original_expression": "2026-12-02 09:30" }
                     }),
                 },
             )
