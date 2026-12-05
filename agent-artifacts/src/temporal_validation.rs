@@ -146,7 +146,14 @@ mod tests {
     #[test]
     fn rejects_incomplete_and_unsupported_temporal_references() {
         let incomplete = json!({"datetime": "2026-12-05T12:00:00Z"});
-        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &incomplete).is_err());
+        assert!(
+            validate_temporal_reference(
+                "temporal.resolved_datetime",
+                1,
+                &json!({"datetime":"2026-12-05T12:00:00Z"})
+            )
+            .is_err()
+        );
         assert!(validate_temporal_reference("temporal.resolved_date", 2, &json!({})).is_err());
     }
 }
