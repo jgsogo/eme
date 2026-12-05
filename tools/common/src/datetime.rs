@@ -5,6 +5,7 @@ pub(crate) use types::*;
 
 use agent_artifacts::{
     ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    TEMPORAL_UNKNOWN_SENTINEL,
 };
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
@@ -30,11 +31,7 @@ pub(crate) async fn artifact_output_with_parents(
     value: Value,
     parents: Vec<ArtifactRef>,
 ) -> Result<String, ToolError> {
-    let schema_version = if type_id == "temporal.resolved_datetime" {
-        2
-    } else {
-        1
-    };
+    let schema_version = 1;
     let validation = validate_temporal_payload(type_id, schema_version, &value)?;
     let access = context.artifacts.as_ref().ok_or_else(|| {
         ToolError::Configuration(
@@ -85,14 +82,15 @@ pub(crate) fn validate_temporal_payload(
     schema_version: u32,
     value: &Value,
 ) -> Result<ArtifactValidation, ToolError> {
-    let supported_version = match type_id {
-        "temporal.resolved_datetime" => matches!(schema_version, 1 | 2),
-        "temporal.resolved_date"
-        | "temporal.date_difference"
-        | "temporal.date_info"
-        | "temporal.holidays" => schema_version == 1,
-        _ => false,
-    };
+    let supported_version = schema_version == 1
+        && matches!(
+            type_id,
+            "temporal.resolved_datetime"
+                | "temporal.resolved_date"
+                | "temporal.date_difference"
+                | "temporal.date_info"
+                | "temporal.holidays"
+        );
     if !supported_version {
         return Err(ToolError::Execution(format!(
             "unsupported schema version {schema_version} for '{type_id}'"
@@ -140,101 +138,68 @@ pub(crate) fn validate_temporal_payload(
                     "invalid temporal.resolved_datetime datetime: {error}"
                 ))
             })?;
-            let timezone = tz(value
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or("UTC"))?;
-            let local = datetime.with_timezone(&timezone);
+            let timezone = string("timezone")?;
+            let (local_date, utc_offset, abbreviation) =
+                if timezone == TEMPORAL_UNKNOWN_SENTINEL {
+                    (
+                        datetime.date_naive().to_string(),
+                        datetime.offset().to_string(),
+                        TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+                    )
+                } else {
+                    let local = datetime.with_timezone(&tz(timezone)?);
+                    (
+                        local.date_naive().to_string(),
+                        local.offset().to_string(),
+                        local.format("%Z").to_string(),
+                    )
+                };
 
-            if schema_version == 1 {
-                // Schema v1 predates the complete metadata contract. Keep persisted
-                // artifacts readable while validating every field that v1 supplied.
-                if value
-                    .get("date")
-                    .and_then(Value::as_str)
-                    .is_some_and(|date| date != local.date_naive().to_string())
-                    || value
-                        .get("utc_offset")
-                        .and_then(Value::as_str)
-                        .is_some_and(|offset| offset != local.offset().to_string())
-                    || value
-                        .get("abbreviation")
-                        .and_then(Value::as_str)
-                        .is_some_and(|abbreviation| abbreviation != local.format("%Z").to_string())
-                    || value
-                        .get("unix_timestamp")
-                        .and_then(Value::as_i64)
-                        .is_some_and(|timestamp| timestamp != datetime.timestamp())
-                    || value
-                        .get("unix_timestamp_millis")
-                        .and_then(Value::as_i64)
-                        .is_some_and(|timestamp| timestamp != datetime.timestamp_millis())
-                {
-                    return Err(ToolError::Execution(
-                        "legacy temporal.resolved_datetime fields are inconsistent".into(),
-                    ));
-                }
-                if value
-                    .get("resolved_at")
-                    .is_some_and(|resolved_at| !resolved_at.is_null())
-                {
-                    timestamp("resolved_at")?;
-                }
-                if value
-                    .get("original_expression")
-                    .is_some_and(|expression| !expression.is_null())
-                {
-                    string("original_expression")?;
-                }
-                if let Some(kind) = value
-                    .pointer("/interpretation/kind")
-                    .and_then(Value::as_str)
-                    && !matches!(kind, "clock" | "parsed_expression")
-                {
-                    return Err(ToolError::Execution(
-                        "legacy temporal.resolved_datetime has an invalid interpretation".into(),
-                    ));
-                }
-            } else {
-                if string("date")? != local.date_naive().to_string()
-                    || string("utc_offset")? != local.offset().to_string()
-                    || string("abbreviation")? != local.format("%Z").to_string()
-                    || value.get("unix_timestamp").and_then(Value::as_i64)
-                        != Some(datetime.timestamp())
-                    || value.get("unix_timestamp_millis").and_then(Value::as_i64)
-                        != Some(datetime.timestamp_millis())
-                {
-                    return Err(ToolError::Execution(
-                        "temporal.resolved_datetime fields are inconsistent".into(),
-                    ));
-                }
+            if string("date")? != local_date
+                || string("utc_offset")? != utc_offset
+                || string("abbreviation")? != abbreviation
+                || value.get("unix_timestamp").and_then(Value::as_i64)
+                    != Some(datetime.timestamp())
+                || value.get("unix_timestamp_millis").and_then(Value::as_i64)
+                    != Some(datetime.timestamp_millis())
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime fields are inconsistent".into(),
+                ));
+            }
+
+            let resolved_at = string("resolved_at")?;
+            if resolved_at != TEMPORAL_UNKNOWN_SENTINEL {
                 timestamp("resolved_at")?;
-                let interpretation_kind = value
-                    .pointer("/interpretation/kind")
-                    .and_then(Value::as_str);
-                if !matches!(interpretation_kind, Some("clock" | "parsed_expression")) {
-                    return Err(ToolError::Execution(
-                        "temporal.resolved_datetime requires a supported interpretation.kind"
-                            .into(),
-                    ));
-                }
-                tz(value
-                    .pointer("/interpretation/timezone")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        ToolError::Execution(
-                            "temporal.resolved_datetime requires interpretation.timezone".into(),
-                        )
-                    })?)?;
-                if value
-                    .get("original_expression")
-                    .is_some_and(|expression| !expression.is_null())
-                    && string("original_expression").is_err()
-                {
-                    return Err(ToolError::Execution(
-                        "temporal.resolved_datetime original_expression must be non-empty".into(),
-                    ));
-                }
+            }
+            string("original_expression")?;
+
+            let interpretation_kind = value
+                .pointer("/interpretation/kind")
+                .and_then(Value::as_str);
+            if !matches!(
+                interpretation_kind,
+                Some("clock" | "parsed_expression" | TEMPORAL_UNKNOWN_SENTINEL)
+            ) {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime requires a supported interpretation.kind".into(),
+                ));
+            }
+            let interpretation_timezone = value
+                .pointer("/interpretation/timezone")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    ToolError::Execution(
+                        "temporal.resolved_datetime requires interpretation.timezone".into(),
+                    )
+                })?;
+            if interpretation_timezone != timezone {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime interpretation timezone is inconsistent".into(),
+                ));
+            }
+            if timezone != TEMPORAL_UNKNOWN_SENTINEL {
+                tz(timezone)?;
             }
         }
         "temporal.date_difference" => {
@@ -551,37 +516,13 @@ impl Tool for ConvertTimezone {
                 "abbreviation": converted.format("%Z").to_string(),
                 "unix_timestamp": converted.timestamp(),
                 "unix_timestamp_millis": converted.timestamp_millis(),
-                "original_expression": source_artifact.value.get("original_expression"),
-                "resolved_at": source_artifact
-                    .value
-                    .get("resolved_at")
-                    .cloned()
-                    .unwrap_or_else(|| json!(derived_at)),
-                "interpretation": source_artifact
-                    .value
-                    .get("interpretation")
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        let kind = if source_artifact
-                            .value
-                            .get("original_expression")
-                            .and_then(Value::as_str)
-                            .is_some()
-                        {
-                            "parsed_expression"
-                        } else {
-                            "clock"
-                        };
-                        json!({
-                            "kind": kind,
-                            "timezone": source_timezone
-                        })
-                    }),
+                "original_expression": source_artifact.value["original_expression"].clone(),
+                "resolved_at": source_artifact.value["resolved_at"].clone(),
+                "interpretation": source_artifact.value["interpretation"].clone(),
                 "transformation": {
                     "kind": "timezone_conversion",
                     "source_timezone": source_timezone,
                     "target_timezone": target_timezone.name(),
-                    "source_schema_version": parent.schema_version,
                     "derived_at": derived_at
                 }
             }),
@@ -673,7 +614,7 @@ impl Tool for ParseDateTime {
         let descriptor = access
             .create(NewArtifact {
                 type_id: "temporal.resolved_datetime".into(),
-                schema_version: 2,
+                schema_version: 1,
                 description: format!("Resolved instant in {}", z.name()),
                 scope,
                 provenance: ArtifactProvenance {
@@ -988,32 +929,35 @@ mod tests {
     }
 
     #[test]
-    fn legacy_datetime_schema_v1_remains_readable() {
-        let legacy_parse_datetime = json!({
+    fn datetime_schema_requires_complete_metadata_and_accepts_explicit_sentinels() {
+        let migrated_legacy = json!({
             "datetime": "2026-01-15T12:00:00+01:00",
             "date": "2026-01-15",
             "timezone": "Europe/Madrid",
+            "utc_offset": "+01:00",
+            "abbreviation": "CET",
             "unix_timestamp": 1768474800_i64,
             "unix_timestamp_millis": 1768474800000_i64,
-            "original_expression": "2026-01-15T12:00:00",
-            "resolved_at": "2026-01-15T11:00:00Z"
+            "original_expression": TEMPORAL_UNKNOWN_SENTINEL,
+            "resolved_at": TEMPORAL_UNKNOWN_SENTINEL,
+            "interpretation": {
+                "kind": TEMPORAL_UNKNOWN_SENTINEL,
+                "timezone": "Europe/Madrid"
+            }
         });
         assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &legacy_parse_datetime)
+            validate_temporal_payload("temporal.resolved_datetime", 1, &migrated_legacy)
                 .unwrap(),
             ArtifactValidation::Validated
         );
 
-        let legacy_current_time = json!({
-            "datetime": "2026-01-15T11:00:00Z",
-            "timezone": "UTC",
-            "unix_timestamp": 1768474800_i64,
-            "unix_timestamp_millis": 1768474800000_i64
-        });
-        assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &legacy_current_time)
-                .unwrap(),
-            ArtifactValidation::Validated
+        let mut incomplete = migrated_legacy.clone();
+        incomplete.as_object_mut().unwrap().remove("resolved_at");
+        assert!(
+            validate_temporal_payload("temporal.resolved_datetime", 1, &incomplete).is_err()
+        );
+        assert!(
+            validate_temporal_payload("temporal.resolved_datetime", 2, &migrated_legacy).is_err()
         );
     }
 
