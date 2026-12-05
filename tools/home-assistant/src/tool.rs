@@ -137,25 +137,45 @@ async fn resolve_history_timestamp(
     let reference: ArtifactRef = serde_json::from_value(value.clone()).map_err(|error| {
         ToolError::InvalidArguments {
             tool_name: "home_assistant.get_history".into(),
-            errors: vec![format!("'timestamp' must be a temporal.resolved_datetime artifact reference: {error}")],
+            errors: vec![format!(
+                "'timestamp' must be a temporal.resolved_datetime artifact reference: {error}"
+            )],
         }
     })?;
     if reference.type_id != "temporal.resolved_datetime" || reference.schema_version != 1 {
         return Err(ToolError::InvalidArguments {
             tool_name: "home_assistant.get_history".into(),
-            errors: vec!["'timestamp' must reference temporal.resolved_datetime schema version 1".into()],
+            errors: vec![
+                "'timestamp' must reference temporal.resolved_datetime schema version 1".into(),
+            ],
         });
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
-        ToolError::Configuration("Home Assistant history requires authenticated scoped artifact access".into())
+        ToolError::Configuration(
+            "Home Assistant history requires authenticated scoped artifact access".into(),
+        )
     })?;
-    let artifact = access.get(&reference).await.map_err(|error| ToolError::Execution(error.to_string()))?;
+    let artifact = access
+        .get(&reference)
+        .await
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
     if artifact.metadata.validation != ArtifactValidation::Validated {
-        return Err(ToolError::Execution("history timestamp artifact is not validated".into()));
+        return Err(ToolError::Execution(
+            "history timestamp artifact is not validated".into(),
+        ));
     }
-    validate_temporal_reference("temporal.resolved_datetime", reference.schema_version, &artifact.value)
-        .map_err(ToolError::Execution)?;
-    let datetime = artifact.value.get("datetime").and_then(Value::as_str)
-        .ok_or_else(|| ToolError::Execution("validated history timestamp has no datetime".into()))?;
+    validate_temporal_reference(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )
+    .map_err(ToolError::Execution)?;
+    let datetime = artifact
+        .value
+        .get("datetime")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            ToolError::Execution("validated history timestamp has no datetime".into())
+        })?;
     Ok(Some(datetime.to_owned()))
 }
