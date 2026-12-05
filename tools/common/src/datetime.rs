@@ -444,6 +444,7 @@ impl Tool for CurrentDateTime {
                 "abbreviation": "UTC",
                 "unix_timestamp": now.timestamp(),
                 "unix_timestamp_millis": now.timestamp_millis(),
+                "original_expression": TEMPORAL_UNKNOWN_SENTINEL,
                 "resolved_at": now.to_rfc3339(),
                 "interpretation": { "kind": "clock", "timezone": "UTC" }
             }),
@@ -471,6 +472,7 @@ impl Tool for GetTimezone {
                 "abbreviation": now.format("%Z").to_string(),
                 "unix_timestamp": now.timestamp(),
                 "unix_timestamp_millis": now.timestamp_millis(),
+                "original_expression": TEMPORAL_UNKNOWN_SENTINEL,
                 "resolved_at": Utc::now().to_rfc3339(),
                 "interpretation": { "kind": "clock", "timezone": timezone.name() }
             }),
