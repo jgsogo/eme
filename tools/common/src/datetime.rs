@@ -177,10 +177,9 @@ pub(crate) fn validate_temporal_payload(
             let interpretation_kind = value
                 .pointer("/interpretation/kind")
                 .and_then(Value::as_str);
-            if !matches!(
-                interpretation_kind,
-                Some("clock" | "parsed_expression" | TEMPORAL_UNKNOWN_SENTINEL)
-            ) {
+            if !matches!(interpretation_kind, Some("clock" | "parsed_expression"))
+                && interpretation_kind != Some(TEMPORAL_UNKNOWN_SENTINEL)
+            {
                 return Err(ToolError::Execution(
                     "temporal.resolved_datetime requires a supported interpretation.kind".into(),
                 ));
