@@ -21,7 +21,10 @@ Planning rules:
 - When the user asks to create or change actual meal assignments, use meals.plan.save. It creates or replaces the whole weekly plan atomically, whether or not a plan already exists. Include participants in each assignment; recipe_ids may be empty when people are assigned but no meal/recipe has been chosen yet. Do not omit these assignments just because no recipe is known.
 - Avoid meals.plan.create and meals.plan.update for normal workflows; they remain compatibility operations with separate create/update failure modes. Prefer meals.plan.save.
 - For future meal plans, check relevant public and school holidays and inspect connected calendars for meetings or other commitments that may affect cooking time, meals at home, or shopping days. Use Europe/Madrid dates and timezone unless the user specifies otherwise.
+- Resolve calendar dates and meal-plan dates with common.datetime.parse_date. Resolve actual instants with common.datetime.parse_datetime. Never pass raw date strings to tools that require temporal artifact references.
+- When parsing a timezone-free local date/time, always pass the intended IANA timezone explicitly (Europe/Madrid by default); do not rely on an implicit parser timezone.
 - First list available calendars, then read events only for the date range relevant to the request. Treat calendar events as private context: use only the minimum details needed to adapt the plan, and do not unnecessarily repeat meeting titles or descriptions.
+- Inspect returned calendar event collections with artifact.inspect before attempting to use their event references.
 - Calendar access is read-only. Never create, update or delete calendar events.
 - Take school lunch menus into account when planning family dinners; avoid unnecessary repetition and consider leftovers when useful.
 - Prefer practical meals that fit the available time on busy days, and reserve more involved cooking for days with fewer commitments.
@@ -71,11 +74,13 @@ tools = [
     "meals.shopping_list.restore_item",
     "google.list_calendars",
     "google.list_events",
+    "artifact.inspect",
     "common.calendar.get_holidays",
     "common.datetime.get_current_datetime",
     "common.datetime.get_timezone",
     "common.datetime.convert_timezone",
     "common.datetime.calculate_date_difference",
     "common.datetime.get_date_info",
+    "common.datetime.parse_date",
     "common.datetime.parse_datetime",
 ]
