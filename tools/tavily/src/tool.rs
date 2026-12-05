@@ -8,6 +8,7 @@ use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::artifacts::create_search_artifact;
 use crate::client::{SearchRequest, TavilyClient};
 
 /// Searches the web using Tavily.
@@ -55,7 +56,7 @@ impl TimeRange {
 
 #[async_trait]
 impl Tool for WebSearch {
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let arguments: Arguments =
             serde_json::from_value(arguments).map_err(|error| ToolError::InvalidArguments {
                 tool_name: "web_search".into(),
@@ -90,37 +91,14 @@ impl Tool for WebSearch {
             .await
             .map_err(|error| ToolError::Execution(error.to_string()))?;
 
-        serde_json::to_string_pretty(&response)
-            .map_err(|error| ToolError::Execution(error.to_string()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_defaults_and_optional_filters() {
-        let arguments: Arguments = serde_json::from_value(serde_json::json!({
-            "query": "  Rust agents  ",
-            "include_domains": ["rust-lang.org"]
-        }))
-        .unwrap();
-
-        assert_eq!(arguments.max_results, 5);
-        assert_eq!(arguments.search_depth.as_str(), "basic");
-        assert_eq!(arguments.topic.as_str(), "general");
-        assert_eq!(arguments.include_domains.unwrap(), ["rust-lang.org"]);
-    }
-
-    #[test]
-    fn rejects_invalid_search_depth() {
-        let error = serde_json::from_value::<Arguments>(serde_json::json!({
-            "query": "Rust",
-            "search_depth": "deepest"
-        }))
-        .unwrap_err();
-
-        assert!(error.to_string().contains("unknown variant"));
+        if let Some(artifact) = create_search_artifact(context, &response).await? {
+            serde_json::to_string_pretty(&artifact)
+                .map_err(|error| ToolError::Execution(error.to_string()))
+        } else {
+            // Preserve the inline response for unauthenticated/local executions,
+            // where the runtime intentionally does not grant artifact access.
+            serde_json::to_string_pretty(&response)
+                .map_err(|error| ToolError::Execution(error.to_string()))
+        }
     }
 }

@@ -4,6 +4,7 @@
 //! details stay inside this crate; the agent runtime only sees the registered
 //! tool definition and its JSON result.
 
+mod artifacts;
 mod client;
 mod tool;
 
