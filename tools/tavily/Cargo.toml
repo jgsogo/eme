@@ -17,4 +17,5 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+uuid = { workspace = true }
 wiremock = { workspace = true }
