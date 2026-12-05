@@ -212,7 +212,9 @@ async fn resolve_date_fields(ctx: &ToolContext, mut arguments: Value) -> Result<
             .value
             .get("date")
             .and_then(Value::as_str)
-            .ok_or_else(|| failure("temporal.resolved_date artifact does not contain a date"))?;
+            .ok_or_else(|| {
+                failure("temporal.resolved_date artifact does not contain a date")
+            })?;
         let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|error| {
             failure(format!(
                 "temporal artifact contains an invalid date: {error}"
