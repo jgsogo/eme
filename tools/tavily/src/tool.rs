@@ -102,3 +102,34 @@ impl Tool for WebSearch {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_defaults_and_optional_filters() {
+        let arguments: Arguments = serde_json::from_value(serde_json::json!({
+            "query": "  Rust agents  ",
+            "include_domains": ["rust-lang.org"]
+        }))
+        .unwrap();
+
+        assert_eq!(arguments.max_results, 5);
+        assert_eq!(arguments.search_depth.as_str(), "basic");
+        assert_eq!(arguments.topic.as_str(), "general");
+        assert_eq!(arguments.include_domains.unwrap(), ["rust-lang.org"]);
+    }
+
+    #[test]
+    fn rejects_invalid_search_depth() {
+        let error = serde_json::from_value::<Arguments>(serde_json::json!({
+            "query": "Rust",
+            "search_depth": "deepest"
+        }))
+        .unwrap_err();
+
+        assert!(error.to_string().contains("unknown variant"));
+    }
+}
