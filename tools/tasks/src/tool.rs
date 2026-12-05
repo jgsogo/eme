@@ -39,11 +39,9 @@ async fn resolve_at_artifact(
             "'at' must be a temporal.resolved_datetime artifact reference: {error}"
         ))
     })?;
-    if reference.type_id != "temporal.resolved_datetime"
-        || !matches!(reference.schema_version, 1 | 2)
-    {
+    if reference.type_id != "temporal.resolved_datetime" || reference.schema_version != 1 {
         return Err(ToolError::Execution(
-            "'at' must reference a supported temporal.resolved_datetime artifact".into(),
+            "'at' must reference temporal.resolved_datetime schema version 1".into(),
         ));
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
@@ -75,17 +73,8 @@ async fn resolve_at_artifact(
             "temporal.resolved_datetime artifact contains an invalid datetime: {error}"
         ))
     })?;
-    if artifact
-        .value
-        .get("unix_timestamp")
-        .and_then(Value::as_i64)
-        .is_some_and(|timestamp| timestamp != parsed.timestamp())
-        || (reference.schema_version == 2
-            && artifact
-                .value
-                .get("unix_timestamp")
-                .and_then(Value::as_i64)
-                .is_none())
+    if artifact.value.get("unix_timestamp").and_then(Value::as_i64)
+        != Some(parsed.timestamp())
     {
         return Err(ToolError::Execution(
             "temporal.resolved_datetime artifact has inconsistent timestamp metadata".into(),
@@ -166,7 +155,7 @@ mod tests {
             let descriptor = access
                 .create(NewArtifact {
                     type_id: "temporal.resolved_datetime".into(),
-                    schema_version: 2,
+                    schema_version: 1,
                     description: "Test execution instant".into(),
                     scope: ArtifactScope::Conversation {
                         conversation_id: context.conversation_id.clone().unwrap(),
