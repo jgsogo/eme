@@ -2115,6 +2115,7 @@ dependencies = [
 name = "meal-planner"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-runtime",
  "async-trait",
  "chrono",

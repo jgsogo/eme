@@ -5,6 +5,7 @@ edition = "2024"
 description = "Meal planning domain and application foundation for the EME platform."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-runtime = { path = "../../agent-runtime" }
 async-trait = { workspace = true }
 rusqlite = { workspace = true }
@@ -14,5 +15,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-agent-artifacts = { path = "../../agent-artifacts" }
 tokio = { workspace = true }

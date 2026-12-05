@@ -1,5 +1,5 @@
 name = "meals.plan.list"
-description = "List plans whose Monday starts are in an inclusive date range."
+description = "List plans whose Monday starts are in an inclusive date artifact range."
 
 [parameters]
 type = "object"
@@ -7,5 +7,5 @@ additionalProperties = false
 required = ["start_date", "end_date"]
 
 [parameters.properties]
-start_date = {type="string",format="date"}
-end_date = {type="string",format="date"}
+start_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}
+end_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}
