@@ -241,7 +241,17 @@ mod tests {
         let result: Value = serde_json::from_str(&result).unwrap();
         assert_eq!(result["task"]["name"], "one-time");
         assert!(result["task"]["at"].is_string());
-        assert!(result["task"]["next_run"].is_string());
+
+        // next_run is intentionally omitted from the model-facing Task JSON, but
+        // it must be computed and persisted by the scheduler registry.
+        let task = tasks
+            .list("user-1")
+            .into_iter()
+            .find(|task| task.name == "one-time")
+            .unwrap();
+        assert!(task.next_run.is_some());
+        let persisted = fs::read_to_string(directory.join(format!("{}.toml", task.id))).unwrap();
+        assert!(persisted.contains("next_run"));
 
         fs::remove_dir_all(directory).unwrap();
     }
