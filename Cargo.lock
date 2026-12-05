@@ -345,7 +345,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -841,6 +841,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+ "uuid",
  "wiremock",
 ]
 
@@ -1468,7 +1469,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1550,6 +1551,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "home-assistant-tool"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-runtime",
  "async-trait",
@@ -2115,6 +2117,7 @@ dependencies = [
 name = "meal-planner"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-runtime",
  "async-trait",
  "chrono",
@@ -2129,6 +2132,7 @@ dependencies = [
 name = "media-tools"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-runtime",
  "agent-storage",
  "async-trait",
@@ -2138,7 +2142,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2257,6 +2261,7 @@ checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
 name = "notes-tools"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-runtime",
  "agent-storage",
  "async-trait",
@@ -2266,6 +2271,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -3332,9 +3338,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
