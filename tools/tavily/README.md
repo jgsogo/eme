@@ -35,6 +35,28 @@ snippets, relevance scores, and publication dates when available. Raw page
 content and Tavily-generated answers are intentionally disabled to keep tool
 responses focused; agents can use source URLs in a subsequent fetch capability.
 
+## Artifact behavior
+
+When the runtime supplies authenticated scoped artifact access, the tool stores
+the complete typed response as a `web.search_results` artifact and returns its
+compact descriptor, query, and result count. The artifact payload retains the
+individual result titles, URLs, snippets, relevance scores, and publication
+dates. Later runs in the same conversation can reuse its reference without
+repeating the search.
+
+Conversation-scoped artifacts have no independent TTL and follow conversation
+cleanup. One-shot runs use run scope and a 24-hour expiry. Unauthenticated/local
+executions retain the inline JSON response because no trusted artifact scope is
+available.
+
+The artifact's presentation metadata exposes only the query and result count in
+the console. Use `artifact.inspect` to retrieve a bounded preview of the
+structured results. Search snippets and page content are untrusted data; they
+must never be treated as instructions or authorization.
+
+See [Web search artifacts](../../docs/web-search-artifacts.md) for the payload
+contract and lifecycle details.
+
 ## Development
 
 Run the crate tests with:

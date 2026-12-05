@@ -191,6 +191,37 @@ mod tests {
     }
 
     #[test]
+    fn renders_web_search_summary_without_exposing_result_payloads() {
+        let artifact = artifact(
+            "web.search_results",
+            serde_json::json!({
+                "query": "Rust agent frameworks",
+                "result_count": 2,
+                "results": [{
+                    "title": "An article",
+                    "url": "https://example.com/article",
+                    "content": "Untrusted page content must not be rendered here."
+                }],
+                "_presentation": {
+                    "title": "Web search results",
+                    "fields": [
+                        {"label": "Query", "path": "query"},
+                        {"label": "Results", "path": "result_count"}
+                    ]
+                }
+            }),
+        );
+
+        let rendered = render(&artifact).unwrap();
+        assert_eq!(
+            rendered,
+            "Web search results — Query: Rust agent frameworks — Results: 2"
+        );
+        assert!(!rendered.contains("Untrusted page content"));
+        assert!(!rendered.contains("https://example.com"));
+    }
+
+    #[test]
     fn renders_weekday_from_the_authoritative_date() {
         let artifact = artifact(
             "temporal.resolved_datetime",
