@@ -6,6 +6,12 @@ use serde_json::Value;
 
 pub const TEMPORAL_UNKNOWN_SENTINEL: &str = "unknown";
 
+fn required_string<'a>(value: &'a Value, type_id: &str, name: &str) -> Result<&'a str, String> {
+    value.get(name).and_then(Value::as_str)
+        .filter(|field| !field.is_empty())
+        .ok_or_else(|| format!("'{type_id}' payload requires non-empty '{name}'"))
+}
+
 /// Validate the complete schema-v1 payload for date and datetime references.
 ///
 /// This lives in the artifact domain crate so every consumer applies the same
@@ -19,27 +25,21 @@ pub fn validate_temporal_reference(
         return Err(format!("unsupported schema version {schema_version} for '{type_id}'"));
     }
 
-    let string = |name: &str| -> Result<&str, String> {
-        value.get(name).and_then(Value::as_str)
-            .filter(|field| !field.is_empty())
-            .ok_or_else(|| format!("'{type_id}' payload requires non-empty '{name}'"))
-    };
-
     match type_id {
         "temporal.resolved_date" => {
-            NaiveDate::parse_from_str(string("date")?, "%Y-%m-%d")
+            NaiveDate::parse_from_str(required_string(value, type_id, "date")?, "%Y-%m-%d")
                 .map_err(|error| format!("invalid resolved date: {error}"))?;
-            string("original_expression")?;
-            DateTime::parse_from_rfc3339(string("resolved_at")?)
+            required_string(value, type_id, "original_expression")?;
+            DateTime::parse_from_rfc3339(required_string(value, type_id, "resolved_at")?)
                 .map_err(|error| format!("invalid resolved_at: {error}"))?;
             if value.pointer("/interpretation/kind").and_then(Value::as_str) != Some("parsed_date") {
                 return Err("temporal.resolved_date requires interpretation.kind='parsed_date'".into());
             }
         }
         "temporal.resolved_datetime" => {
-            let datetime = DateTime::parse_from_rfc3339(string("datetime")?)
+            let datetime = DateTime::parse_from_rfc3339(required_string(value, type_id, "datetime")?)
                 .map_err(|error| format!("invalid datetime: {error}"))?;
-            let timezone = string("timezone")?;
+            let timezone = required_string(value, type_id, "timezone")?;
             let (date, offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
                 (
                     datetime.date_naive().to_string(),
@@ -56,20 +56,20 @@ pub fn validate_temporal_reference(
                     local.format("%Z").to_string(),
                 )
             };
-            if string("date")? != date
-                || string("utc_offset")? != offset
-                || string("abbreviation")? != abbreviation
+            if required_string(value, type_id, "date")? != date
+                || required_string(value, type_id, "utc_offset")? != offset
+                || required_string(value, type_id, "abbreviation")? != abbreviation
                 || value.get("unix_timestamp").and_then(Value::as_i64) != Some(datetime.timestamp())
                 || value.get("unix_timestamp_millis").and_then(Value::as_i64) != Some(datetime.timestamp_millis())
             {
                 return Err("temporal.resolved_datetime derived fields are inconsistent".into());
             }
-            let resolved_at = string("resolved_at")?;
+            let resolved_at = required_string(value, type_id, "resolved_at")?;
             if resolved_at != TEMPORAL_UNKNOWN_SENTINEL {
                 DateTime::parse_from_rfc3339(resolved_at)
                     .map_err(|error| format!("invalid resolved_at: {error}"))?;
             }
-            string("original_expression")?;
+            required_string(value, type_id, "original_expression")?;
             let kind = value.pointer("/interpretation/kind").and_then(Value::as_str)
                 .ok_or_else(|| "temporal.resolved_datetime requires interpretation.kind".to_owned())?;
             if !matches!(kind, "clock" | "parsed_expression" | TEMPORAL_UNKNOWN_SENTINEL) {
