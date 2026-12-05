@@ -171,7 +171,7 @@ mod tests {
                         "unix_timestamp_millis": now.timestamp_millis(),
                         "original_expression": "unknown",
                         "resolved_at": Utc::now().to_rfc3339(),
-                        "interpretation": { "kind": "clock", "timezone": "UTC" }
+                        "interpretation": { "kind": "clock", "timezone": "UTC", "original_expression": "unknown" }
                     }),
                 })
                 .await
