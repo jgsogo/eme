@@ -1552,6 +1552,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "home-assistant-tool"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-runtime",
  "async-trait",
