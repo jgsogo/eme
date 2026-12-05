@@ -791,27 +791,36 @@ mod tests {
     }
     #[tokio::test]
     async fn timezone_free_datetime_requires_an_explicit_timezone() {
-        let missing = ParseDateTime
-            .execute(
-                &ToolContext {
-                    artifacts: Some(Arc::new(InMemoryArtifactStore::new())),
-                    user_id: Some("user-1".into()),
-                    conversation_id: Some("conversation-1".into()),
-                    ..ToolContext::default()
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type": "object"}),
                 },
+                ParseDateTime,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            ..ToolContext::default()
+        };
+
+        let missing = registry
+            .execute(
+                &context,
+                "parse_datetime",
                 json!({"value": "2026-12-05T10:00:00"}),
             )
             .await;
         assert!(missing.is_err());
 
-        let explicit = ParseDateTime
+        let explicit = registry
             .execute(
-                &ToolContext {
-                    artifacts: Some(Arc::new(InMemoryArtifactStore::new())),
-                    user_id: Some("user-1".into()),
-                    conversation_id: Some("conversation-1".into()),
-                    ..ToolContext::default()
-                },
+                &context,
+                "parse_datetime",
                 json!({"value": "2026-12-05T10:00:00", "timezone": "Europe/Madrid"}),
             )
             .await;
