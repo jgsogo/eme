@@ -1,8 +1,8 @@
 //! Shared artifact creation and resolution for Google Calendar tools.
 
 use agent_artifacts::{
-    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation,
-    NewArtifact,
+    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    validate_temporal_reference,
 };
 use agent_runtime::{ToolContext, ToolError};
 use chrono::Utc;
@@ -137,7 +137,12 @@ pub(crate) async fn resolve_datetime_artifact(
         reference.schema_version,
         &artifact.value,
     )
-    .map_err(|error| invalid(tool, &format!("'{name}' temporal payload is invalid: {error}")))?;
+    .map_err(|error| {
+        invalid(
+            tool,
+            &format!("'{name}' temporal payload is invalid: {error}"),
+        )
+    })?;
     let datetime = artifact
         .value
         .get("datetime")
