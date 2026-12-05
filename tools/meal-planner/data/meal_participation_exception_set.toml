@@ -8,6 +8,6 @@ required = ["member_id", "date", "meal_type", "arrangement"]
 
 [parameters.properties]
 member_id = { type = "integer", minimum = 1 }
-date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}
+date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string",const="temporal.resolved_date"},schema_version={type="integer",const=1},revision={type="integer"}}}
 meal_type = { type = "string", enum = ["lunch", "dinner"] }
 arrangement = { type = "string", enum = ["home", "school", "away", "not_participating"] }

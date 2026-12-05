@@ -7,5 +7,5 @@ additionalProperties = false
 required = ["start_date", "end_date"]
 
 [parameters.properties]
-start_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}
-end_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}
+start_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string",const="temporal.resolved_date"},schema_version={type="integer",const=1},revision={type="integer"}}}
+end_date = {type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string",const="temporal.resolved_date"},schema_version={type="integer",const=1},revision={type="integer"}}}

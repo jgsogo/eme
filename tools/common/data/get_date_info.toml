@@ -12,7 +12,9 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.date.properties.type_id]
 type = "string"
+const = "temporal.resolved_date"
 [parameters.properties.date.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.date.properties.revision]
 type = "integer"

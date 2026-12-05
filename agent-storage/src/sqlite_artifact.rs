@@ -272,6 +272,13 @@ fn migrate_temporal_datetime_artifacts(
             .filter(|timezone| !timezone.is_empty())
             .or_else(|| {
                 value
+                    .get("transformation")
+                    .and_then(|transformation| transformation.get("target_timezone"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| !timezone.is_empty())
+            })
+            .or_else(|| {
+                value
                     .get("interpretation")
                     .and_then(|interpretation| interpretation.get("timezone"))
                     .and_then(serde_json::Value::as_str)
@@ -757,6 +764,73 @@ mod tests {
             migrated.value["interpretation"]["timezone"],
             "Europe/Madrid"
         );
+    }
+
+    #[tokio::test]
+    async fn open_migrates_file_backed_timezone_converted_artifacts_and_preserves_references() {
+        let path =
+            std::env::temp_dir().join(format!("eme-legacy-artifacts-{}.sqlite", Uuid::new_v4()));
+        let owner = access();
+        let store = SqliteArtifactStore::open(&path).unwrap();
+        let mut legacy = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        legacy.value = json!({
+            "datetime": "2026-01-15T11:00:00Z",
+            "transformation": {
+                "source_timezone": "UTC",
+                "target_timezone": "Europe/Madrid",
+                "derived_at": "2026-01-15T11:00:00Z"
+            }
+        });
+        let descriptor = store.create(&owner, legacy).await.unwrap();
+
+        // Simulate the legacy persisted representation, then close the store so
+        // the public open path—not a direct migration helper call—does the work.
+        let mut serialized =
+            serde_json::to_value(store.get(&owner, &descriptor.reference).await.unwrap()).unwrap();
+        serialized["value"] = json!({
+            "datetime": "2026-01-15T11:00:00Z",
+            "transformation": {
+                "source_timezone": "UTC",
+                "target_timezone": "Europe/Madrid",
+                "derived_at": "2026-01-15T11:00:00Z"
+            }
+        });
+        {
+            let connection = store.connection.lock().await;
+            connection
+                .execute(
+                    "UPDATE artifacts SET artifact_json = ?1 WHERE id = ?2",
+                    params![
+                        serde_json::to_string(&serialized).unwrap(),
+                        descriptor.reference.id.to_string()
+                    ],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                    ["0015_temporal_datetime_metadata"],
+                )
+                .unwrap();
+        }
+        drop(store);
+
+        let reopened = SqliteArtifactStore::open(&path).unwrap();
+        let migrated = reopened.get(&owner, &descriptor.reference).await.unwrap();
+        assert_eq!(migrated.reference(), descriptor.reference);
+        assert_eq!(migrated.value["timezone"], "Europe/Madrid");
+        assert_eq!(migrated.value["date"], "2026-01-15");
+        assert_eq!(migrated.value["utc_offset"], "+01:00");
+        assert_eq!(migrated.value["abbreviation"], "CET");
+        assert_eq!(migrated.value["interpretation"]["timezone"], "UTC");
+        assert_eq!(migrated.metadata.schema_version, 1);
+        assert_eq!(migrated.metadata.revision, 1);
+        drop(reopened);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 name="common.datetime.parse_datetime"
-description="Resolve a date/time string into an authoritative temporal.resolved_datetime artifact. Returns a compact reference; use artifact.inspect for a bounded preview."
+description="Resolve a date/time string into an authoritative temporal.resolved_datetime artifact. Accepts explicit ISO/RFC 3339 values or an explicit format, not free-form natural language; normalize or clarify natural-language input first. Values with an explicit UTC offset may omit timezone; timezone-free local values must supply an IANA timezone. Returns a compact reference; use artifact.inspect for a bounded preview."
 [parameters]
 type="object"
 required=["value"]

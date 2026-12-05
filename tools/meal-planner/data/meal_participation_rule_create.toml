@@ -11,5 +11,5 @@ member_id = { type = "integer", minimum = 1 }
 weekday = { type = "string", enum = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] }
 meal_type = { type = "string", enum = ["lunch", "dinner"] }
 arrangement = { type = "string", enum = ["home", "school", "away", "not_participating"] }
-effective_from = { type = ["object", "null"], oneOf = [{type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}, {type="null"}] }
-effective_until = { type = ["object", "null"], oneOf = [{type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string"},schema_version={type="integer"},revision={type="integer"}}}, {type="null"}] }
+effective_from = { type = ["object", "null"], oneOf = [{type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string",const="temporal.resolved_date"},schema_version={type="integer",const=1},revision={type="integer"}}}, {type="null"}] }
+effective_until = { type = ["object", "null"], oneOf = [{type="object",required=["id","type_id","schema_version","revision"],properties={id={type="string"},type_id={type="string",const="temporal.resolved_date"},schema_version={type="integer",const=1},revision={type="integer"}}}, {type="null"}] }

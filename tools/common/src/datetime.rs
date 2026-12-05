@@ -572,7 +572,13 @@ impl Tool for GetDateInfo {
 impl Tool for ParseDateTime {
     async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
         let s = req(&a, "value")?;
-        let z = tz(a.get("timezone").and_then(Value::as_str).unwrap_or("UTC"))?;
+        let timezone = a.get("timezone").and_then(Value::as_str);
+        if DateTime::parse_from_rfc3339(s).is_err() && timezone.is_none() {
+            return Err(ToolError::Execution(
+                "timezone is required when the datetime value has no explicit UTC offset".into(),
+            ));
+        }
+        let z = tz(timezone.unwrap_or("UTC"))?;
         let d = if let Some(f) = a.get("format").and_then(Value::as_str) {
             let n = NaiveDateTime::parse_from_str(s, f)
                 .or_else(|_| {
@@ -783,6 +789,44 @@ mod tests {
         assert_eq!(v["day_of_year"], 60);
         assert_eq!(v["days_in_month"], 29);
     }
+    #[tokio::test]
+    async fn timezone_free_datetime_requires_an_explicit_timezone() {
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDateTime,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            ..ToolContext::default()
+        };
+
+        let missing = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value": "2026-12-05T10:00:00"}),
+            )
+            .await;
+        assert!(missing.is_err());
+
+        let explicit = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value": "2026-12-05T10:00:00", "timezone": "Europe/Madrid"}),
+            )
+            .await;
+        assert!(explicit.is_ok());
+    }
+
     #[tokio::test]
     async fn custom_parse_requires_artifact_access() {
         assert!(ParseDateTime.execute(&ToolContext::default(), json!({"value":"15/01/2026 12:30","format":"%d/%m/%Y %H:%M","timezone":"Europe/Madrid"})).await.is_err());
