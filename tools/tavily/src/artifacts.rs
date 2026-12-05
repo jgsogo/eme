@@ -1,8 +1,6 @@
 //! Artifact creation for structured Tavily search results.
 
-use agent_artifacts::{
-    ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact,
-};
+use agent_artifacts::{ArtifactProvenance, ArtifactScope, ArtifactValidation, NewArtifact};
 use agent_runtime::{ToolContext, ToolError};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
@@ -25,8 +23,8 @@ pub(crate) async fn create_search_artifact(
     let (scope, expires_at) = artifact_scope(context)?;
     let query = response.query.clone();
     let result_count = response.results.len();
-    let mut value = serde_json::to_value(response)
-        .map_err(|error| ToolError::Execution(error.to_string()))?;
+    let mut value =
+        serde_json::to_value(response).map_err(|error| ToolError::Execution(error.to_string()))?;
     let payload = value.as_object_mut().ok_or_else(|| {
         ToolError::Execution("Tavily search response must serialize as an object".into())
     })?;
@@ -145,7 +143,11 @@ mod tests {
     #[test]
     fn rejects_artifact_creation_without_a_trusted_scope() {
         let error = artifact_scope(&ToolContext::default()).unwrap_err();
-        assert!(error.to_string().contains("trusted conversation or run scope"));
+        assert!(
+            error
+                .to_string()
+                .contains("trusted conversation or run scope")
+        );
     }
 
     #[test]

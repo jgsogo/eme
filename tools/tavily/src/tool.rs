@@ -103,7 +103,6 @@ impl Tool for WebSearch {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
