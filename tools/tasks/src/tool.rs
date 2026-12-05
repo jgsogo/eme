@@ -4,7 +4,7 @@ mod types;
 pub(crate) use types::{TaskAdd, TaskList, TaskRemove};
 
 use crate::NewTask;
-use agent_artifacts::{ArtifactRef, ArtifactValidation};
+use agent_artifacts::{ArtifactRef, ArtifactValidation, validate_temporal_reference};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -59,25 +59,21 @@ async fn resolve_at_artifact(
             "scheduled execution datetime artifact is not validated".into(),
         ));
     }
+    validate_temporal_reference(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )
+    .map_err(ToolError::Execution)?;
     let datetime = artifact
         .value
         .get("datetime")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            ToolError::Execution(
-                "temporal.resolved_datetime artifact does not contain a datetime".into(),
-            )
+            ToolError::Execution("validated datetime artifact has no datetime".into())
         })?;
-    let parsed = chrono::DateTime::parse_from_rfc3339(datetime).map_err(|error| {
-        ToolError::Execution(format!(
-            "temporal.resolved_datetime artifact contains an invalid datetime: {error}"
-        ))
-    })?;
-    if artifact.value.get("unix_timestamp").and_then(Value::as_i64) != Some(parsed.timestamp()) {
-        return Err(ToolError::Execution(
-            "temporal.resolved_datetime artifact has inconsistent timestamp metadata".into(),
-        ));
-    }
+    let parsed = chrono::DateTime::parse_from_rfc3339(datetime)
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
     let object = arguments
         .as_object_mut()
         .ok_or_else(|| ToolError::Execution("task arguments must be a JSON object".into()))?;
@@ -173,6 +169,7 @@ mod tests {
                         "abbreviation": "UTC",
                         "unix_timestamp": now.timestamp(),
                         "unix_timestamp_millis": now.timestamp_millis(),
+                        "original_expression": "unknown",
                         "resolved_at": Utc::now().to_rfc3339(),
                         "interpretation": { "kind": "clock", "timezone": "UTC" }
                     }),

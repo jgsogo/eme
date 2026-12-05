@@ -5,7 +5,7 @@ pub(crate) use types::*;
 
 use agent_artifacts::{
     ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
-    TEMPORAL_UNKNOWN_SENTINEL,
+    TEMPORAL_UNKNOWN_SENTINEL, validate_temporal_reference,
 };
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
@@ -82,6 +82,14 @@ pub(crate) fn validate_temporal_payload(
     schema_version: u32,
     value: &Value,
 ) -> Result<ArtifactValidation, ToolError> {
+    if matches!(
+        type_id,
+        "temporal.resolved_datetime" | "temporal.resolved_date"
+    ) {
+        validate_temporal_reference(type_id, schema_version, value)
+            .map_err(ToolError::Execution)?;
+    }
+
     let supported_version = schema_version == 1
         && matches!(
             type_id,
