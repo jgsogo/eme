@@ -12,8 +12,10 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.datetime.properties.type_id]
 type = "string"
+const = "temporal.resolved_datetime"
 [parameters.properties.datetime.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.datetime.properties.revision]
 type = "integer"
 [parameters.properties.to_timezone]

@@ -5,10 +5,11 @@ use std::{path::Path, sync::Arc};
 use agent_artifacts::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, ArtifactValidation,
-    DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact,
+    DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact, TEMPORAL_UNKNOWN_SENTINEL,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Mutex;
 #[derive(Clone)]
@@ -153,7 +154,7 @@ impl SqliteArtifactStore {
 
     /// Open or create an artifact database at the supplied path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
-        let connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;
+        let mut connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -181,6 +182,7 @@ impl SqliteArtifactStore {
                 .execute_batch(include_str!("../migrations/0013_artifact_expiration.sql"))
                 .map_err(|_| ArtifactError::StoreUnavailable)?;
         }
+        migrate_temporal_datetime_artifacts(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
@@ -189,7 +191,7 @@ impl SqliteArtifactStore {
 
     /// Create an isolated in-memory SQLite artifact store.
     pub fn open_in_memory() -> Result<Self, ArtifactError> {
-        let connection =
+        let mut connection =
             Connection::open_in_memory().map_err(|_| ArtifactError::StoreUnavailable)?;
         connection
             .execute_batch(include_str!("../migrations/0012_artifacts.sql"))
@@ -197,11 +199,230 @@ impl SqliteArtifactStore {
         connection
             .execute_batch(include_str!("../migrations/0013_artifact_expiration.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
+        migrate_temporal_datetime_artifacts(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
         })
     }
+}
+
+/// Backfill the strict datetime payload contract without changing artifact
+/// identity, revision, schema version, descriptors, or references.
+///
+/// The migration is recorded transactionally and is safe to run on every open.
+fn migrate_temporal_datetime_artifacts(
+    connection: &mut Connection,
+) -> Result<usize, ArtifactError> {
+    connection
+        .execute_batch(include_str!(
+            "../migrations/0015_temporal_datetime_metadata.sql"
+        ))
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+
+    let transaction = connection
+        .transaction()
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    let already_applied: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM artifact_migrations WHERE migration_id = ?1)",
+            ["0015_temporal_datetime_metadata"],
+            |row| row.get(0),
+        )
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    if already_applied {
+        return Ok(0);
+    }
+
+    let legacy_rows = {
+        let mut statement = transaction
+            .prepare(
+                "SELECT id, artifact_json FROM artifacts
+                 WHERE type_id = 'temporal.resolved_datetime' AND schema_version = 1",
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| ArtifactError::StoreUnavailable)?
+    };
+
+    let mut migrated = 0;
+    for (id, serialized) in legacy_rows {
+        let mut artifact: serde_json::Value =
+            serde_json::from_str(&serialized).map_err(|_| ArtifactError::StoreUnavailable)?;
+        let value = artifact
+            .get_mut("value")
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or(ArtifactError::StoreUnavailable)?;
+
+        let datetime_text = value
+            .get("datetime")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(ArtifactError::StoreUnavailable)?;
+        let datetime = DateTime::parse_from_rfc3339(datetime_text)
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+
+        let timezone_name = value
+            .get("timezone")
+            .and_then(serde_json::Value::as_str)
+            .filter(|timezone| !timezone.is_empty())
+            .or_else(|| {
+                value
+                    .get("transformation")
+                    .and_then(|transformation| transformation.get("target_timezone"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| !timezone.is_empty())
+            })
+            .or_else(|| {
+                value
+                    .get("interpretation")
+                    .and_then(|interpretation| interpretation.get("timezone"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| !timezone.is_empty())
+            });
+        let timezone = match timezone_name {
+            Some(name) if name == TEMPORAL_UNKNOWN_SENTINEL => TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+            Some(name) => {
+                let _: Tz = name.parse().map_err(|_| ArtifactError::StoreUnavailable)?;
+                name.to_owned()
+            }
+            None => TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+        };
+
+        let (date, utc_offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
+            (
+                datetime.date_naive().to_string(),
+                datetime.format("%:z").to_string(),
+                TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+            )
+        } else {
+            let zone: Tz = timezone
+                .parse()
+                .map_err(|_| ArtifactError::StoreUnavailable)?;
+            let local = datetime.with_timezone(&zone);
+            (
+                local.date_naive().to_string(),
+                local.format("%:z").to_string(),
+                local.format("%Z").to_string(),
+            )
+        };
+
+        let original_expression = value
+            .get("original_expression")
+            .and_then(serde_json::Value::as_str)
+            .filter(|expression| !expression.trim().is_empty())
+            .or_else(|| {
+                value
+                    .get("interpretation")
+                    .and_then(|interpretation| interpretation.get("original_expression"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|expression| !expression.trim().is_empty())
+            })
+            .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
+            .to_owned();
+        let resolved_at = value
+            .get("resolved_at")
+            .and_then(serde_json::Value::as_str)
+            .filter(|timestamp| DateTime::parse_from_rfc3339(timestamp).is_ok())
+            .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
+            .to_owned();
+
+        value.insert("date".into(), serde_json::json!(date));
+        value.insert("timezone".into(), serde_json::json!(timezone));
+        value.insert("utc_offset".into(), serde_json::json!(utc_offset));
+        value.insert("abbreviation".into(), serde_json::json!(abbreviation));
+        value.insert(
+            "unix_timestamp".into(),
+            serde_json::json!(datetime.timestamp()),
+        );
+        value.insert(
+            "unix_timestamp_millis".into(),
+            serde_json::json!(datetime.timestamp_millis()),
+        );
+        value.insert(
+            "original_expression".into(),
+            serde_json::json!(original_expression),
+        );
+        value.insert("resolved_at".into(), serde_json::json!(resolved_at));
+
+        let fallback_interpretation_timezone = value
+            .get("transformation")
+            .and_then(|transformation| transformation.get("source_timezone"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|timezone| {
+                *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+            })
+            .or_else(|| {
+                value
+                    .get("timezone")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| {
+                        *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+                    })
+            })
+            .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
+            .to_owned();
+
+        let interpretation = value
+            .entry("interpretation")
+            .or_insert_with(|| serde_json::json!({}));
+        if !interpretation.is_object() {
+            *interpretation = serde_json::json!({});
+        }
+        let interpretation = interpretation
+            .as_object_mut()
+            .ok_or(ArtifactError::StoreUnavailable)?;
+        let kind = interpretation
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .filter(|kind| matches!(*kind, "clock" | "parsed_expression"))
+            .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
+            .to_owned();
+        let interpretation_timezone = interpretation
+            .get("timezone")
+            .and_then(serde_json::Value::as_str)
+            .filter(|timezone| {
+                *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+            })
+            .unwrap_or(&fallback_interpretation_timezone)
+            .to_owned();
+        interpretation.insert("kind".into(), serde_json::json!(kind));
+        interpretation.insert(
+            "timezone".into(),
+            serde_json::json!(interpretation_timezone),
+        );
+
+        let migrated_json =
+            serde_json::to_string(&artifact).map_err(|_| ArtifactError::StoreUnavailable)?;
+        transaction
+            .execute(
+                "UPDATE artifacts SET artifact_json = ?1 WHERE id = ?2",
+                params![migrated_json, id],
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        migrated += 1;
+    }
+
+    transaction
+        .execute(
+            "INSERT INTO artifact_migrations (migration_id, applied_at) VALUES (?1, ?2)",
+            params!["0015_temporal_datetime_metadata", Utc::now().to_rfc3339()],
+        )
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    transaction
+        .commit()
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    tracing::info!(
+        audit_event = "artifact_migration_completed",
+        migration_id = "0015_temporal_datetime_metadata",
+        migrated_count = migrated,
+        "legacy datetime artifacts migrated"
+    );
+    Ok(migrated)
 }
 
 fn scope_parts(scope: &ArtifactScope) -> (&'static str, String) {
@@ -485,6 +706,162 @@ mod tests {
             expires_at: None,
             value: json!({"datetime":"2026-12-02T09:30:00+01:00","secret":"payload"}),
         }
+    }
+
+    #[tokio::test]
+    async fn migrates_legacy_datetime_payloads_without_changing_references() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let mut legacy = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        legacy.value = json!({
+            "datetime": "2026-01-15T12:00:00+01:00",
+            "timezone": "Europe/Madrid"
+        });
+        let descriptor = store.create(&owner, legacy).await.unwrap();
+        assert_eq!(descriptor.reference.schema_version, 1);
+        assert_eq!(descriptor.reference.revision, 1);
+
+        {
+            let mut connection = store.connection.lock().await;
+            connection
+                .execute(
+                    "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                    ["0015_temporal_datetime_metadata"],
+                )
+                .unwrap();
+            assert_eq!(
+                migrate_temporal_datetime_artifacts(&mut connection).unwrap(),
+                1
+            );
+            // The marker makes the migration idempotent.
+            assert_eq!(
+                migrate_temporal_datetime_artifacts(&mut connection).unwrap(),
+                0
+            );
+        }
+
+        let migrated = store.get(&owner, &descriptor.reference).await.unwrap();
+        assert_eq!(migrated.reference(), descriptor.reference);
+        assert_eq!(migrated.metadata.schema_version, 1);
+        assert_eq!(migrated.metadata.revision, 1);
+        assert_eq!(migrated.value["date"], "2026-01-15");
+        assert_eq!(migrated.value["utc_offset"], "+01:00");
+        assert_eq!(migrated.value["abbreviation"], "CET");
+        assert_eq!(migrated.value["unix_timestamp"], 1768474800_i64);
+        assert_eq!(migrated.value["unix_timestamp_millis"], 1768474800000_i64);
+        assert_eq!(
+            migrated.value["original_expression"],
+            TEMPORAL_UNKNOWN_SENTINEL
+        );
+        assert_eq!(migrated.value["resolved_at"], TEMPORAL_UNKNOWN_SENTINEL);
+        assert_eq!(
+            migrated.value["interpretation"]["kind"],
+            TEMPORAL_UNKNOWN_SENTINEL
+        );
+        assert_eq!(
+            migrated.value["interpretation"]["timezone"],
+            "Europe/Madrid"
+        );
+    }
+
+    #[tokio::test]
+    async fn open_migrates_file_backed_timezone_converted_artifacts_and_preserves_references() {
+        let path =
+            std::env::temp_dir().join(format!("eme-legacy-artifacts-{}.sqlite", Uuid::new_v4()));
+        let owner = access();
+        let store = SqliteArtifactStore::open(&path).unwrap();
+        let mut legacy = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        legacy.value = json!({
+            "datetime": "2026-01-15T11:00:00Z",
+            "transformation": {
+                "source_timezone": "UTC",
+                "target_timezone": "Europe/Madrid",
+                "derived_at": "2026-01-15T11:00:00Z"
+            }
+        });
+        let descriptor = store.create(&owner, legacy).await.unwrap();
+
+        // Simulate the legacy persisted representation, then close the store so
+        // the public open path—not a direct migration helper call—does the work.
+        let mut serialized =
+            serde_json::to_value(store.get(&owner, &descriptor.reference).await.unwrap()).unwrap();
+        serialized["value"] = json!({
+            "datetime": "2026-01-15T11:00:00Z",
+            "transformation": {
+                "source_timezone": "UTC",
+                "target_timezone": "Europe/Madrid",
+                "derived_at": "2026-01-15T11:00:00Z"
+            }
+        });
+        {
+            let connection = store.connection.lock().await;
+            connection
+                .execute(
+                    "UPDATE artifacts SET artifact_json = ?1 WHERE id = ?2",
+                    params![
+                        serde_json::to_string(&serialized).unwrap(),
+                        descriptor.reference.id.to_string()
+                    ],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                    ["0015_temporal_datetime_metadata"],
+                )
+                .unwrap();
+        }
+        drop(store);
+
+        let reopened = SqliteArtifactStore::open(&path).unwrap();
+        let migrated = reopened.get(&owner, &descriptor.reference).await.unwrap();
+        assert_eq!(migrated.reference(), descriptor.reference);
+        assert_eq!(migrated.value["timezone"], "Europe/Madrid");
+        assert_eq!(migrated.value["date"], "2026-01-15");
+        assert_eq!(migrated.value["utc_offset"], "+01:00");
+        assert_eq!(migrated.value["abbreviation"], "CET");
+        assert_eq!(migrated.value["interpretation"]["timezone"], "UTC");
+        assert_eq!(migrated.metadata.schema_version, 1);
+        assert_eq!(migrated.metadata.revision, 1);
+        drop(reopened);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
+    #[tokio::test]
+    async fn migrates_datetime_without_known_timezone_using_explicit_sentinels() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let mut legacy = new_artifact(ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        });
+        legacy.value = json!({"datetime": "2026-01-15T12:00:00+01:00"});
+        let descriptor = store.create(&owner, legacy).await.unwrap();
+
+        let mut connection = store.connection.lock().await;
+        connection
+            .execute(
+                "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                ["0015_temporal_datetime_metadata"],
+            )
+            .unwrap();
+        migrate_temporal_datetime_artifacts(&mut connection).unwrap();
+        drop(connection);
+
+        let migrated = store.get(&owner, &descriptor.reference).await.unwrap();
+        assert_eq!(migrated.value["timezone"], TEMPORAL_UNKNOWN_SENTINEL);
+        assert_eq!(migrated.value["date"], "2026-01-15");
+        assert_eq!(migrated.value["utc_offset"], "+01:00");
+        assert_eq!(migrated.value["abbreviation"], TEMPORAL_UNKNOWN_SENTINEL);
+        assert_eq!(
+            migrated.value["interpretation"]["timezone"],
+            TEMPORAL_UNKNOWN_SENTINEL
+        );
     }
 
     #[tokio::test]

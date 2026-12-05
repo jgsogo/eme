@@ -1,0 +1,13 @@
+name = "common.datetime.parse_date"
+description = "Resolve an explicit calendar-date value without assigning a time or timezone. Accepts ISO dates or an explicit format, not free-form natural language; normalize or clarify natural-language input first. Returns a temporal.resolved_date artifact for date metadata, holidays, and Meal Planner operations."
+
+[parameters]
+type = "object"
+required = ["value"]
+additionalProperties = false
+
+[parameters.properties.value]
+type = "string"
+
+[parameters.properties.format]
+type = "string"
