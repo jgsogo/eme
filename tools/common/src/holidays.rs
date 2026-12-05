@@ -26,6 +26,7 @@ fn optional_string<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
         .filter(|value| !value.trim().is_empty())
 }
 
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HolidayKind {
     Public,
@@ -159,14 +160,8 @@ mod tests {
 
     #[test]
     fn accepts_supported_holiday_types() {
-        assert_eq!(
-            HolidayKind::from_str("public").unwrap(),
-            HolidayKind::Public
-        );
-        assert_eq!(
-            HolidayKind::from_str("school").unwrap(),
-            HolidayKind::School
-        );
+        assert_eq!(HolidayKind::from_str("public").unwrap(), HolidayKind::Public);
+        assert_eq!(HolidayKind::from_str("school").unwrap(), HolidayKind::School);
     }
 
     #[test]
