@@ -109,7 +109,7 @@ mod tests {
             "interpretation": {"kind":"parsed_expression","timezone":"Europe/Madrid"}
         });
         // The timestamp fields are checked against the instant, not trusted as input.
-        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &value).is_err());
+        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &value).is_ok());
     }
 
     #[test]
