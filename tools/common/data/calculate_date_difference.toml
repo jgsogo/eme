@@ -12,8 +12,10 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.start.properties.type_id]
 type = "string"
+const = "temporal.resolved_datetime"
 [parameters.properties.start.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.start.properties.revision]
 type = "integer"
 [parameters.properties.end]
@@ -23,7 +25,9 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.end.properties.type_id]
 type = "string"
+const = "temporal.resolved_datetime"
 [parameters.properties.end.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.end.properties.revision]
 type = "integer"
