@@ -18,7 +18,7 @@ use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path},
 };
-use agent_artifacts::ArtifactScope;
+use agent_artifacts::{ArtifactAccessContext, ArtifactScope};
 use agent_runtime::{Message, ToolContext};
 use agent_service::{FamilyService, FamilyServiceError, RunManager, RunStatus, SubmitRunError};
 use agent_storage::{
@@ -373,6 +373,58 @@ async fn delete_conversation(
     }
 }
 
+#[get("/{conversation_id}/artifacts")]
+async fn list_conversation_artifacts(
+    request: HttpRequest,
+    auth: Data<crate::auth::TelegramAuth>,
+    store: Data<Arc<SqliteConversationStore>>,
+    identities: Data<Arc<FileUserIdentityStore>>,
+    artifacts: Data<Arc<SqliteArtifactStore>>,
+    conversation_id: Path<String>,
+) -> impl Responder {
+    let owner = match authenticated_owner(&request, &auth) {
+        Ok(owner) => owner,
+        Err(response) => return response,
+    };
+    let id = match ConversationId::from_str(conversation_id.as_str()) {
+        Ok(id) => id,
+        Err(_) => return HttpResponse::BadRequest().body("invalid conversation identifier"),
+    };
+    match store.get(id) {
+        Ok(conversation) if conversation.owner == owner => {}
+        Ok(_) | Err(ConversationStoreError::NotFound(_)) => {
+            return HttpResponse::NotFound().finish();
+        }
+        Err(error) => return conversation_error(error),
+    }
+
+    let subject = match owner.strip_prefix("telegram:") {
+        Some(subject) if !subject.is_empty() => subject,
+        _ => return HttpResponse::Unauthorized().finish(),
+    };
+    let identity = match identities.find_identity("telegram", subject) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => return HttpResponse::Unauthorized().finish(),
+        Err(_) => return HttpResponse::InternalServerError().finish(),
+    };
+
+    let scope = ArtifactScope::Conversation {
+        conversation_id: id.to_string(),
+    };
+    let access = ArtifactAccessContext {
+        principal_id: identity.user_id.to_string(),
+        conversation_id: Some(id.to_string()),
+        run_id: None,
+    };
+    match artifacts.list_scope(&access, &scope).await {
+        Ok(descriptors) => HttpResponse::Ok().json(descriptors),
+        Err(error) => {
+            tracing::error!(conversation_id = %id, %error, "failed to list conversation artifacts");
+            HttpResponse::InternalServerError().finish()
+        }
+    }
+}
+
 #[put("/{conversation_id}/family")]
 async fn select_conversation_family(
     request: HttpRequest,
@@ -696,6 +748,7 @@ pub fn conversations_api() -> Scope {
         .service(get_conversation)
         .service(rename_conversation)
         .service(delete_conversation)
+        .service(list_conversation_artifacts)
         .service(list_conversation_runs)
         .service(select_conversation_family)
         .service(continue_conversation)
@@ -891,5 +944,183 @@ mod retry_history_tests {
             .expect("normal submissions do not require a matching message");
 
         assert_eq!(submitted.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod artifact_discovery_tests {
+    use std::{env, sync::Arc};
+
+    use actix_web::{App, http::header, test, web};
+    use agent_artifacts::{
+        ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+        ArtifactValidation, NewArtifact,
+    };
+    use agent_storage::{
+        FileUserIdentityStore, SqliteArtifactStore, SqliteConversationStore, UserIdentityStore,
+    };
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::conversations_api;
+
+    #[actix_web::test]
+    async fn lists_only_non_expired_descriptors_for_the_authenticated_conversation_owner() {
+        let directory =
+            env::temp_dir().join(format!("eme-conversation-artifacts-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).expect("create artifact discovery test directory");
+        let conversations = Arc::new(
+            SqliteConversationStore::open(directory.join("conversations.sqlite")).unwrap(),
+        );
+        let identities =
+            Arc::new(FileUserIdentityStore::open(directory.join("users.json")).unwrap());
+        let (user, _) = identities
+            .resolve_or_create("telegram", "42", None)
+            .unwrap();
+        let conversation = conversations.create("telegram:42", "assistant").unwrap();
+        let artifacts =
+            Arc::new(SqliteArtifactStore::open(directory.join("artifacts.sqlite")).unwrap());
+        let scope = ArtifactScope::Conversation {
+            conversation_id: conversation.id.to_string(),
+        };
+        let access = ArtifactAccessContext {
+            principal_id: user.id.to_string(),
+            conversation_id: Some(conversation.id.to_string()),
+            run_id: None,
+        };
+        let descriptor = artifacts
+            .create(
+                &access,
+                NewArtifact {
+                    type_id: "test.result".into(),
+                    schema_version: 1,
+                    description: "A saved result".into(),
+                    scope: scope.clone(),
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: json!({"secret_payload": "must not be returned by discovery"}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let expired = NewArtifact {
+            type_id: "test.expired".into(),
+            schema_version: 1,
+            description: "Expired result".into(),
+            scope: scope.clone(),
+            provenance: ArtifactProvenance {
+                source: "test".into(),
+                run_id: None,
+                parents: Vec::new(),
+            },
+            validation: ArtifactValidation::Validated,
+            expires_at: Some(chrono::Utc::now() - chrono::Duration::seconds(1)),
+            value: json!({"expired": true}),
+        };
+        artifacts.create(&access, expired).await.unwrap();
+
+        let outsider = identities
+            .resolve_or_create("telegram", "84", None)
+            .unwrap()
+            .0;
+        let outsider_access = ArtifactAccessContext {
+            principal_id: outsider.id.to_string(),
+            ..access.clone()
+        };
+        artifacts
+            .create(
+                &outsider_access,
+                NewArtifact {
+                    type_id: "test.other_owner".into(),
+                    schema_version: 1,
+                    description: "Another owner's result".into(),
+                    scope,
+                    provenance: ArtifactProvenance {
+                        source: "test".into(),
+                        run_id: None,
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: json!({"private": true}),
+                },
+            )
+            .await
+            .unwrap();
+
+        let auth = Arc::new(crate::auth::TelegramAuth::new(None, false));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::from(Arc::clone(&auth)))
+                .app_data(web::Data::new(Arc::clone(&conversations)))
+                .app_data(web::Data::new(Arc::clone(&identities)))
+                .app_data(web::Data::new(Arc::clone(&artifacts)))
+                .service(crate::auth::auth_api())
+                .service(conversations_api()),
+        )
+        .await;
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/auth/telegram/start")
+                .to_request(),
+        )
+        .await;
+        let login: Value = test::read_body_json(response).await;
+        let token = login["token"].as_str().unwrap();
+        assert!(auth.complete_login(token, 42, None, identities.as_ref()));
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/auth/telegram/status")
+                .set_json(json!({"token": token}))
+                .to_request(),
+        )
+        .await;
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/conversations/{}/artifacts", conversation.id))
+                .insert_header((header::COOKIE, cookie))
+                .to_request(),
+        )
+        .await;
+        assert!(response.status().is_success());
+        let body: Value = test::read_body_json(response).await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["description"], "A saved result");
+        assert_eq!(
+            body[0]["reference"]["id"],
+            descriptor.reference.id.to_string()
+        );
+        assert!(
+            !serde_json::to_string(&body)
+                .unwrap()
+                .contains("secret_payload")
+        );
+
+        drop(app);
+        drop(artifacts);
+        drop(conversations);
+        drop(identities);
+        let _ = std::fs::remove_dir_all(directory);
     }
 }
