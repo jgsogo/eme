@@ -211,7 +211,8 @@ mod tests {
             .unwrap()
             .remove("original_expression");
         assert!(
-            validate_temporal_reference("temporal.resolved_datetime", 1, &missing_datetime).is_err()
+            validate_temporal_reference("temporal.resolved_datetime", 1, &missing_datetime)
+                .is_err()
         );
 
         let mut mismatched_datetime = datetime;
