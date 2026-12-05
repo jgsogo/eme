@@ -529,7 +529,18 @@ mod artifact_tests {
                     },
                     validation: ArtifactValidation::Validated,
                     expires_at: None,
-                    value: json!({"datetime":"2026-12-02T09:30:00.000+01:00"}),
+                    value: json!({
+                        "datetime": "2026-12-02T09:30:00.000+01:00",
+                        "date": "2026-12-02",
+                        "timezone": "Europe/Madrid",
+                        "utc_offset": "+01:00",
+                        "abbreviation": "CET",
+                        "unix_timestamp": 1796200200_i64,
+                        "unix_timestamp_millis": 1796200200000_i64,
+                        "original_expression": "2026-12-02 09:30",
+                        "resolved_at": "2026-12-01T12:00:00Z",
+                        "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
+                    }),
                 },
             )
             .await
