@@ -1,5 +1,6 @@
 //! Runtime adapters for the individual Home Assistant operations.
 
+use agent_artifacts::{ArtifactRef, ArtifactValidation, validate_temporal_reference};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -58,7 +59,7 @@ impl HomeAssistantTool {
 
 #[async_trait]
 impl Tool for HomeAssistantTool {
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let tool_name = match self.operation {
             Operation::GetStates => "home_assistant.get_states",
             Operation::GetState => "home_assistant.get_state",
@@ -113,8 +114,10 @@ impl Tool for HomeAssistantTool {
                 if let Some(entity_id) = entity_id {
                     Self::validate_identifier(entity_id, "entity_id", tool_name)?;
                 }
-                let timestamp = Self::optional_argument(&arguments, "timestamp");
-                client.get_history(&token, entity_id, timestamp).await
+                let timestamp = resolve_history_timestamp(context, &arguments).await?;
+                client
+                    .get_history(&token, entity_id, timestamp.as_deref())
+                    .await
             }
             Operation::GetConfig => client.get_config(&token).await,
         }
@@ -123,4 +126,57 @@ impl Tool for HomeAssistantTool {
         serde_json::to_string_pretty(&result)
             .map_err(|error| ToolError::Execution(error.to_string()))
     }
+}
+
+/// Resolve the optional history lower bound through the canonical temporal artifact contract.
+async fn resolve_history_timestamp(
+    context: &ToolContext,
+    arguments: &Value,
+) -> Result<Option<String>, ToolError> {
+    let Some(value) = arguments.get("timestamp").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let reference: ArtifactRef =
+        serde_json::from_value(value.clone()).map_err(|error| ToolError::InvalidArguments {
+            tool_name: "home_assistant.get_history".into(),
+            errors: vec![format!(
+                "'timestamp' must be a temporal.resolved_datetime artifact reference: {error}"
+            )],
+        })?;
+    if reference.type_id != "temporal.resolved_datetime" || reference.schema_version != 1 {
+        return Err(ToolError::InvalidArguments {
+            tool_name: "home_assistant.get_history".into(),
+            errors: vec![
+                "'timestamp' must reference temporal.resolved_datetime schema version 1".into(),
+            ],
+        });
+    }
+    let access = context.artifacts.as_ref().ok_or_else(|| {
+        ToolError::Configuration(
+            "Home Assistant history requires authenticated scoped artifact access".into(),
+        )
+    })?;
+    let artifact = access
+        .get(&reference)
+        .await
+        .map_err(|error| ToolError::Execution(error.to_string()))?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(ToolError::Execution(
+            "history timestamp artifact is not validated".into(),
+        ));
+    }
+    validate_temporal_reference(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )
+    .map_err(ToolError::Execution)?;
+    let datetime = artifact
+        .value
+        .get("datetime")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            ToolError::Execution("validated history timestamp has no datetime".into())
+        })?;
+    Ok(Some(datetime.to_owned()))
 }
