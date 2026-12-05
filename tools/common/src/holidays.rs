@@ -1,5 +1,6 @@
 //! Public and school holiday data from OpenHolidays API.
 
+use crate::datetime::{artifact_output_with_parents, resolve_date_artifact};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use chrono::{Months, NaiveDate};
@@ -61,11 +62,11 @@ pub struct GetHolidays;
 
 #[async_trait]
 impl Tool for GetHolidays {
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let kind = HolidayKind::from_str(required_string(&arguments, "holiday_type")?)?;
         let country = required_string(&arguments, "country_code")?;
-        let from = parse_date(&arguments, "valid_from")?;
-        let to = parse_date(&arguments, "valid_to")?;
+        let (from, from_ref) = resolve_date_artifact(context, &arguments, "valid_from").await?;
+        let (to, to_ref) = resolve_date_artifact(context, &arguments, "valid_to").await?;
 
         if to < from {
             return Err(ToolError::Execution(
@@ -129,26 +130,32 @@ impl Tool for GetHolidays {
             ToolError::Execution(format!("invalid OpenHolidays API response: {error}"))
         })?;
 
-        serde_json::to_string_pretty(&json!({
-            "source": "OpenHolidays API",
-            "data_license": "Open Database License (ODbL)",
-            "holiday_type": match kind {
-                HolidayKind::Public => "public",
-                HolidayKind::School => "school",
-            },
-            "country_code": country,
-            "subdivision_code": optional_string(&arguments, "subdivision_code"),
-            "group_code": if kind == HolidayKind::School {
-                optional_string(&arguments, "group_code")
-            } else {
-                None
-            },
-            "valid_from": from,
-            "valid_to": to,
-            "language_code": language,
-            "holidays": holidays,
-        }))
-        .map_err(|error| ToolError::Execution(error.to_string()))
+        artifact_output_with_parents(
+            context,
+            "temporal.holidays",
+            "Public and school holidays for the requested period",
+            json!({
+                "source": "OpenHolidays API",
+                "data_license": "Open Database License (ODbL)",
+                "holiday_type": match kind {
+                    HolidayKind::Public => "public",
+                    HolidayKind::School => "school",
+                },
+                "country_code": country,
+                "subdivision_code": optional_string(&arguments, "subdivision_code"),
+                "group_code": if kind == HolidayKind::School {
+                    optional_string(&arguments, "group_code")
+                } else {
+                    None
+                },
+                "valid_from": from,
+                "valid_to": to,
+                "language_code": language,
+                "holidays": holidays,
+            }),
+            vec![from_ref, to_ref],
+        )
+        .await
     }
 }
 

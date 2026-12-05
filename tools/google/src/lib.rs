@@ -3,6 +3,7 @@
 //! This crate groups tools for Google services. Calendar tools are available
 //! today; Gmail tools can be added here without introducing another crate.
 
+mod artifacts;
 pub(crate) mod calendar;
 mod calendar_list;
 mod google_calendar_availability_tool;

@@ -1,5 +1,5 @@
 name = "google.create_event"
-description = "Create an event in a connected Google Calendar. Prefer resolved datetime artifact references so event times come from deterministic temporal resolution."
+description = "Create an event in a connected Google Calendar using required resolved datetime artifact references. Returns only a google.calendar_event artifact reference."
 [parameters]
 type = "object"
 additionalProperties = false

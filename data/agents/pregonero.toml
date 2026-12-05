@@ -31,6 +31,7 @@ max_iterations = 12
 tools = [
     "web.search",
     "meteosource.get_weather",
+    "artifact.inspect",
     "common.datetime.get_current_datetime",
     "common.datetime.get_timezone",
     "common.datetime.convert_timezone",
