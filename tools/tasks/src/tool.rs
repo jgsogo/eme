@@ -65,8 +65,13 @@ async fn resolve_at_artifact(
         &artifact.value,
     )
     .map_err(ToolError::Execution)?;
-    let datetime = artifact.value.get("datetime").and_then(Value::as_str)
-        .ok_or_else(|| ToolError::Execution("validated datetime artifact has no datetime".into()))?;
+    let datetime = artifact
+        .value
+        .get("datetime")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            ToolError::Execution("validated datetime artifact has no datetime".into())
+        })?;
     let parsed = chrono::DateTime::parse_from_rfc3339(datetime)
         .map_err(|error| ToolError::Execution(error.to_string()))?;
     let object = arguments
