@@ -129,15 +129,15 @@ pub(crate) async fn resolve_date_artifact(
     let reference: ArtifactRef =
         serde_json::from_value(arguments.get(name).cloned().ok_or_else(|| {
             ToolError::Execution(format!(
-                "'{name}' must be a temporal.resolved_datetime artifact reference"
+                "'{name}' must be a temporal.resolved_date artifact reference"
             ))
         })?)
         .map_err(|error| {
             ToolError::Execution(format!("invalid artifact reference '{name}': {error}"))
         })?;
-    if reference.type_id != "temporal.resolved_datetime" {
+    if reference.type_id != "temporal.resolved_date" {
         return Err(ToolError::Execution(format!(
-            "'{name}' must reference temporal.resolved_datetime"
+            "'{name}' must reference temporal.resolved_date"
         )));
     }
     let access = context.artifacts.as_ref().ok_or_else(|| {
@@ -152,14 +152,6 @@ pub(crate) async fn resolve_date_artifact(
         .value
         .get("date")
         .and_then(Value::as_str)
-        .or_else(|| {
-            artifact
-                .value
-                .get("datetime")
-                .and_then(Value::as_str)
-                .filter(|s| s.len() >= 10)
-                .map(|s| &s[..10])
-        })
         .ok_or_else(|| ToolError::Execution(format!("'{name}' artifact has no date")))?;
     let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|error| {
         ToolError::Execution(format!(
@@ -367,6 +359,16 @@ mod tests {
                 ParseDateTime,
             )
             .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_date".into(),
+                    description: "Parse a calendar date".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDate,
+            )
+            .unwrap();
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
@@ -392,12 +394,18 @@ mod tests {
             } else {
                 "UTC"
             };
+            let parser = if name == "date_info" {
+                "parse_date"
+            } else {
+                "parse_datetime"
+            };
+            let parser_arguments = if name == "date_info" {
+                json!({"value": raw})
+            } else {
+                json!({"value": raw, "timezone": timezone})
+            };
             let parsed = registry
-                .execute(
-                    &context,
-                    "parse_datetime",
-                    json!({"value": raw, "timezone": timezone}),
-                )
+                .execute(&context, parser, parser_arguments)
                 .await
                 .unwrap();
             let parsed: Value = serde_json::from_str(&parsed).unwrap();
@@ -553,5 +561,36 @@ mod tests {
             .unwrap();
         let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
+    }
+}
+
+#[async_trait]
+impl Tool for ParseDate {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+        let expression = req(&arguments, "value")?;
+        let date = if let Some(format) = arguments.get("format").and_then(Value::as_str) {
+            NaiveDate::parse_from_str(expression, format).map_err(|error| {
+                ToolError::Execution(format!(
+                    "cannot parse '{expression}' with '{format}': {error}"
+                ))
+            })?
+        } else {
+            NaiveDate::parse_from_str(expression, "%Y-%m-%d").map_err(|error| {
+                ToolError::Execution(format!(
+                    "invalid date '{expression}'; expected YYYY-MM-DD: {error}"
+                ))
+            })?
+        };
+        artifact_output(
+            context,
+            "temporal.resolved_date",
+            "Resolved calendar date",
+            json!({
+                "date": date.to_string(),
+                "original_expression": expression,
+                "resolved_at": Utc::now().to_rfc3339()
+            }),
+        )
+        .await
     }
 }
