@@ -157,7 +157,5 @@ async fn resolve_history_timestamp(
         .map_err(ToolError::Execution)?;
     let datetime = artifact.value.get("datetime").and_then(Value::as_str)
         .ok_or_else(|| ToolError::Execution("validated history timestamp has no datetime".into()))?;
-    let instant = chrono::DateTime::parse_from_rfc3339(datetime)
-        .map_err(|error| ToolError::Execution(format!("invalid history timestamp: {error}")))?;
-    Ok(Some(instant.to_rfc3339()))
+    Ok(Some(datetime.to_owned()))
 }
