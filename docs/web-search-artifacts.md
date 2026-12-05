@@ -51,5 +51,5 @@ well-formed typed response. It does not mean that claims in the indexed pages
 have been independently fact-checked or that their contents are safe to follow.
 
 The console renders only the declared query and result count. It deliberately
- does not render arbitrary snippets, URLs, or nested result payloads as
- authoritative facts.
+does not render arbitrary snippets, URLs, or nested result payloads as
+authoritative facts.
