@@ -136,7 +136,12 @@ pub(crate) async fn resolve_datetime_artifact(
         reference.schema_version,
         &artifact.value,
     )
-    .map_err(|error| invalid(tool, &format!("'{name}' temporal payload is invalid: {error}")))?;
+    .map_err(|error| {
+        invalid(
+            tool,
+            &format!("'{name}' temporal payload is invalid: {error}"),
+        )
+    })?;
     let datetime = artifact
         .value
         .get("datetime")
