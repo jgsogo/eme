@@ -272,7 +272,8 @@ fn migrate_temporal_datetime_artifacts(
             .filter(|timezone| !timezone.is_empty())
             .or_else(|| {
                 value
-                    .pointer("/interpretation/timezone")
+                    .get("interpretation")
+                    .and_then(|interpretation| interpretation.get("timezone"))
                     .and_then(serde_json::Value::as_str)
                     .filter(|timezone| !timezone.is_empty())
             });
@@ -309,7 +310,8 @@ fn migrate_temporal_datetime_artifacts(
             .filter(|expression| !expression.trim().is_empty())
             .or_else(|| {
                 value
-                    .pointer("/interpretation/original_expression")
+                    .get("interpretation")
+                    .and_then(|interpretation| interpretation.get("original_expression"))
                     .and_then(serde_json::Value::as_str)
                     .filter(|expression| !expression.trim().is_empty())
             })
@@ -341,7 +343,8 @@ fn migrate_temporal_datetime_artifacts(
         value.insert("resolved_at".into(), serde_json::json!(resolved_at));
 
         let fallback_interpretation_timezone = value
-            .pointer("/transformation/source_timezone")
+            .get("transformation")
+            .and_then(|transformation| transformation.get("source_timezone"))
             .and_then(serde_json::Value::as_str)
             .filter(|timezone| {
                 *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
