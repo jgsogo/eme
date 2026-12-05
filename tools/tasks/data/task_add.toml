@@ -28,7 +28,7 @@ description = "Cron expression with seconds field, e.g. 0 0 8 * * *."
 [parameters.properties.at]
 type = "object"
 required = ["id", "type_id", "schema_version", "revision"]
-description = "One-time execution instant as a temporal.resolved_datetime artifact reference."
+description = "One-time execution instant as a temporal.resolved_datetime artifact reference (schema v1 legacy or schema v2)."
 [parameters.properties.at.properties.id]
 type = "string"
 [parameters.properties.at.properties.type_id]
@@ -36,7 +36,7 @@ type = "string"
 const = "temporal.resolved_datetime"
 [parameters.properties.at.properties.schema_version]
 type = "integer"
-const = 1
+enum = [1, 2]
 [parameters.properties.at.properties.revision]
 type = "integer"
 
