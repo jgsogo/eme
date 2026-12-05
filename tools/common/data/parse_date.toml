@@ -1,5 +1,5 @@
 name = "common.datetime.parse_date"
-description = "Resolve a calendar date without assigning a time or timezone. Returns a temporal.resolved_date artifact; use this for calendar-date operations such as date metadata, holidays, and Meal Planner dates."
+description = "Resolve an explicit calendar-date value without assigning a time or timezone. Accepts ISO dates or an explicit format, not free-form natural language; normalize or clarify natural-language input first. Returns a temporal.resolved_date artifact for date metadata, holidays, and Meal Planner operations."
 
 [parameters]
 type = "object"
