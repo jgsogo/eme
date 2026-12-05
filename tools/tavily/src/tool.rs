@@ -8,6 +8,7 @@ use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::artifacts::create_search_artifact;
 use crate::client::{SearchRequest, TavilyClient};
 
 /// Searches the web using Tavily.
@@ -55,7 +56,7 @@ impl TimeRange {
 
 #[async_trait]
 impl Tool for WebSearch {
-    async fn execute(&self, _context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
+    async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
         let arguments: Arguments =
             serde_json::from_value(arguments).map_err(|error| ToolError::InvalidArguments {
                 tool_name: "web_search".into(),
@@ -90,8 +91,15 @@ impl Tool for WebSearch {
             .await
             .map_err(|error| ToolError::Execution(error.to_string()))?;
 
-        serde_json::to_string_pretty(&response)
-            .map_err(|error| ToolError::Execution(error.to_string()))
+        if let Some(artifact) = create_search_artifact(context, &response).await? {
+            serde_json::to_string_pretty(&artifact)
+                .map_err(|error| ToolError::Execution(error.to_string()))
+        } else {
+            // Preserve the inline response for unauthenticated/local executions,
+            // where the runtime intentionally does not grant artifact access.
+            serde_json::to_string_pretty(&response)
+                .map_err(|error| ToolError::Execution(error.to_string()))
+        }
     }
 }
 

@@ -5,9 +5,11 @@ edition = "2024"
 description = "Tavily web search integration for the agent platform."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-config = { path = "../../agent-config" }
 agent-runtime = { path = "../../agent-runtime" }
 async-trait = { workspace = true }
+chrono = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -15,4 +17,5 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+uuid = { workspace = true }
 wiremock = { workspace = true }
