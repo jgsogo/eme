@@ -3533,6 +3533,7 @@ dependencies = [
 name = "tasks-tool"
 version = "0.1.0"
 dependencies = [
+ "agent-artifacts",
  "agent-config",
  "agent-runtime",
  "agent-service",
