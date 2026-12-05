@@ -289,7 +289,7 @@ fn migrate_temporal_datetime_artifacts(
         let (date, utc_offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
             (
                 datetime.date_naive().to_string(),
-                datetime.offset().to_string(),
+                datetime.format("%:z").to_string(),
                 TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
             )
         } else {
@@ -299,7 +299,7 @@ fn migrate_temporal_datetime_artifacts(
             let local = datetime.with_timezone(&zone);
             (
                 local.date_naive().to_string(),
-                local.offset().to_string(),
+                local.format("%:z").to_string(),
                 local.format("%Z").to_string(),
             )
         };
