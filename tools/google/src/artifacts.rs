@@ -1,7 +1,7 @@
 //! Shared artifact creation and resolution for Google Calendar tools.
 
 use agent_artifacts::{
-    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
 };
 use agent_runtime::{ToolContext, ToolError};
 use chrono::Utc;
@@ -110,7 +110,7 @@ pub(crate) async fn resolve_datetime_artifact(
             &format!("'{name}' is not a valid artifact reference: {error}"),
         )
     })?;
-    if reference.type_id != "temporal.resolved_datetime" {
+    if reference.type_id != "temporal.resolved_datetime" || reference.schema_version != 1 {
         return Err(invalid(
             tool,
             &format!("'{name}' must reference temporal.resolved_datetime"),
@@ -131,6 +131,12 @@ pub(crate) async fn resolve_datetime_artifact(
             &format!("'{name}' artifact is not validated"),
         ));
     }
+    validate_temporal_reference(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )
+    .map_err(|error| invalid(tool, &format!("'{name}' temporal payload is invalid: {error}")))?;
     let datetime = artifact
         .value
         .get("datetime")
@@ -164,7 +170,7 @@ pub(crate) async fn resolve_calendar_event_artifact(
             &format!("'{name}' is not a valid artifact reference: {error}"),
         )
     })?;
-    if reference.type_id != "google.calendar_event" {
+    if reference.type_id != "google.calendar_event" || reference.schema_version != 1 {
         return Err(invalid(
             tool,
             &format!("'{name}' must reference google.calendar_event"),
@@ -184,6 +190,11 @@ pub(crate) async fn resolve_calendar_event_artifact(
             tool,
             &format!("'{name}' artifact is not validated"),
         ));
+    }
+    if artifact.value.get("calendar_id").and_then(Value::as_str).is_none_or(str::is_empty)
+        || artifact.value.pointer("/event/id").and_then(Value::as_str).is_none_or(str::is_empty)
+    {
+        return Err(invalid(tool, &format!("'{name}' calendar event payload is incomplete")));
     }
     let calendar_id = artifact
         .value
