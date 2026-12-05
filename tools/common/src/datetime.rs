@@ -787,6 +787,35 @@ mod tests {
         assert_eq!(v["days_in_month"], 29);
     }
     #[tokio::test]
+    async fn timezone_free_datetime_requires_an_explicit_timezone() {
+        let missing = ParseDateTime
+            .execute(
+                &ToolContext {
+                    artifacts: Some(Arc::new(InMemoryArtifactStore::new())),
+                    user_id: Some("user-1".into()),
+                    conversation_id: Some("conversation-1".into()),
+                    ..ToolContext::default()
+                },
+                json!({"value": "2026-12-05T10:00:00"}),
+            )
+            .await;
+        assert!(missing.is_err());
+
+        let explicit = ParseDateTime
+            .execute(
+                &ToolContext {
+                    artifacts: Some(Arc::new(InMemoryArtifactStore::new())),
+                    user_id: Some("user-1".into()),
+                    conversation_id: Some("conversation-1".into()),
+                    ..ToolContext::default()
+                },
+                json!({"value": "2026-12-05T10:00:00", "timezone": "Europe/Madrid"}),
+            )
+            .await;
+        assert!(explicit.is_ok());
+    }
+
+    #[tokio::test]
     async fn custom_parse_requires_artifact_access() {
         assert!(ParseDateTime.execute(&ToolContext::default(), json!({"value":"15/01/2026 12:30","format":"%d/%m/%Y %H:%M","timezone":"Europe/Madrid"})).await.is_err());
     }
