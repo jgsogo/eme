@@ -868,26 +868,29 @@ mod tests {
 
     #[test]
     fn datetime_artifact_schema_checks_timezone_consistency() {
+        let datetime = DateTime::parse_from_rfc3339("2026-01-15T12:00:00+01:00").unwrap();
+        let timezone = tz("Europe/Madrid").unwrap();
+        let local = datetime.with_timezone(&timezone);
         let valid = json!({
-            "datetime": "2026-01-15T12:00:00+01:00",
-            "date": "2026-01-15",
+            "datetime": datetime.to_rfc3339(),
+            "date": local.date_naive().to_string(),
             "timezone": "Europe/Madrid",
-            "utc_offset": "+01:00",
-            "abbreviation": "CET",
-            "unix_timestamp": 1768474800_i64,
-            "unix_timestamp_millis": 1768474800000_i64,
+            "utc_offset": local.offset().to_string(),
+            "abbreviation": local.format("%Z").to_string(),
+            "unix_timestamp": datetime.timestamp(),
+            "unix_timestamp_millis": datetime.timestamp_millis(),
             "resolved_at": "2026-01-15T11:00:00Z",
             "original_expression": "2026-01-15T12:00:00",
             "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
         });
         assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &valid).unwrap(),
+            validate_temporal_payload("temporal.resolved_datetime", 2, &valid).unwrap(),
             ArtifactValidation::Validated
         );
 
         let mut invalid = valid.clone();
         invalid["utc_offset"] = json!("+02:00");
-        assert!(validate_temporal_payload("temporal.resolved_datetime", 1, &invalid).is_err());
+        assert!(validate_temporal_payload("temporal.resolved_datetime", 2, &invalid).is_err());
     }
 
     #[test]
