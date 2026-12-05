@@ -4,8 +4,8 @@ mod types;
 pub(crate) use types::*;
 
 use agent_artifacts::{
-    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
-    TEMPORAL_UNKNOWN_SENTINEL,
+    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    TEMPORAL_UNKNOWN_SENTINEL, validate_temporal_reference,
 };
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
