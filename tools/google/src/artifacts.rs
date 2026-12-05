@@ -1,7 +1,8 @@
 //! Shared artifact creation and resolution for Google Calendar tools.
 
 use agent_artifacts::{
-    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    validate_temporal_reference,
 };
 use agent_runtime::{ToolContext, ToolError};
 use chrono::Utc;
