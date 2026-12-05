@@ -3,7 +3,7 @@ use crate::{
     MealArrangement, MealPlannerStore, MealType, MealWeekday, NewShoppingListItem, RecipeDraft,
     SchoolMenuDraft, ShoppingListItemUpdate, WeeklyPlanDraft,
 };
-use agent_artifacts::ArtifactRef;
+use agent_artifacts::{ArtifactRef, ArtifactValidation};
 use agent_runtime::{Tool, ToolContext, ToolError, ToolRegistry};
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -201,7 +201,13 @@ async fn resolve_date_fields(ctx: &ToolContext, mut arguments: Value) -> Result<
         failure("Meal Planner date arguments require authenticated scoped artifact access")
     })?;
     for (path, reference) in references {
+        if reference.schema_version != 1 {
+            return Err(failure("unsupported temporal.resolved_date schema version"));
+        }
         let artifact = access.get(&reference).await.map_err(failure)?;
+        if artifact.metadata.validation != ArtifactValidation::Validated {
+            return Err(failure("temporal.resolved_date artifact is not validated"));
+        }
         let date = artifact
             .value
             .get("date")

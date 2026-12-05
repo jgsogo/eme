@@ -30,6 +30,7 @@ pub(crate) async fn artifact_output_with_parents(
     value: Value,
     parents: Vec<ArtifactRef>,
 ) -> Result<String, ToolError> {
+    let validation = validate_temporal_payload(type_id, 1, &value)?;
     let access = context.artifacts.as_ref().ok_or_else(|| {
         ToolError::Configuration(
             "date and time tools require authenticated scoped artifact access".into(),
@@ -64,13 +65,190 @@ pub(crate) async fn artifact_output_with_parents(
                 run_id: context.run_id,
                 parents,
             },
-            validation: ArtifactValidation::Validated,
+            validation,
             expires_at,
             value,
         })
         .await
         .map_err(|error| ToolError::Execution(error.to_string()))?;
     output(json!({ "artifact": descriptor }))
+}
+
+/// Validate the versioned payload contract before a temporal artifact is trusted.
+pub(crate) fn validate_temporal_payload(
+    type_id: &str,
+    schema_version: u32,
+    value: &Value,
+) -> Result<ArtifactValidation, ToolError> {
+    if schema_version != 1 {
+        return Err(ToolError::Execution(format!(
+            "unsupported schema version {schema_version} for '{type_id}'"
+        )));
+    }
+
+    let string = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| ToolError::Execution(format!("'{type_id}' payload requires '{name}'")))
+    };
+    let date = |name: &str| -> Result<NaiveDate, ToolError> {
+        NaiveDate::parse_from_str(string(name)?, "%Y-%m-%d").map_err(|error| {
+            ToolError::Execution(format!("'{type_id}' payload has invalid '{name}': {error}"))
+        })
+    };
+    let timestamp = |name: &str| -> Result<DateTime<Utc>, ToolError> {
+        DateTime::parse_from_rfc3339(string(name)?)
+            .map(|value| value.with_timezone(&Utc))
+            .map_err(|error| {
+                ToolError::Execution(format!("'{type_id}' payload has invalid '{name}': {error}"))
+            })
+    };
+
+    match type_id {
+        "temporal.resolved_date" => {
+            date("date")?;
+            string("original_expression")?;
+            timestamp("resolved_at")?;
+            if value
+                .pointer("/interpretation/kind")
+                .and_then(Value::as_str)
+                != Some("parsed_date")
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_date requires interpretation.kind='parsed_date'".into(),
+                ));
+            }
+        }
+        "temporal.resolved_datetime" => {
+            let datetime = DateTime::parse_from_rfc3339(string("datetime")?).map_err(|error| {
+                ToolError::Execution(format!(
+                    "invalid temporal.resolved_datetime datetime: {error}"
+                ))
+            })?;
+            let timezone = tz(string("timezone")?)?;
+            let local = datetime.with_timezone(&timezone);
+            if string("date")? != local.date_naive().to_string()
+                || string("utc_offset")? != local.offset().to_string()
+                || string("abbreviation")? != local.format("%Z").to_string()
+                || value.get("unix_timestamp").and_then(Value::as_i64) != Some(datetime.timestamp())
+                || value.get("unix_timestamp_millis").and_then(Value::as_i64)
+                    != Some(datetime.timestamp_millis())
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime fields are inconsistent".into(),
+                ));
+            }
+            timestamp("resolved_at")?;
+            let interpretation_kind = value
+                .pointer("/interpretation/kind")
+                .and_then(Value::as_str);
+            if !matches!(interpretation_kind, Some("clock" | "parsed_expression")) {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime requires a supported interpretation.kind".into(),
+                ));
+            }
+            tz(value
+                .pointer("/interpretation/timezone")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    ToolError::Execution(
+                        "temporal.resolved_datetime requires interpretation.timezone".into(),
+                    )
+                })?)?;
+            if value
+                .get("original_expression")
+                .is_some_and(|expression| !expression.is_null())
+                && string("original_expression").is_err()
+            {
+                return Err(ToolError::Execution(
+                    "temporal.resolved_datetime original_expression must be non-empty".into(),
+                ));
+            }
+        }
+        "temporal.date_difference" => {
+            let start = timestamp("start")?;
+            let end = timestamp("end")?;
+            let seconds = end.signed_duration_since(start).num_seconds();
+            if value.get("difference_seconds").and_then(Value::as_i64) != Some(seconds)
+                || value.get("absolute_seconds").and_then(Value::as_u64)
+                    != Some(seconds.unsigned_abs())
+                || value.get("calendar_days").and_then(Value::as_i64)
+                    != Some(
+                        end.date_naive()
+                            .signed_duration_since(start.date_naive())
+                            .num_days(),
+                    )
+            {
+                return Err(ToolError::Execution(
+                    "temporal.date_difference fields are inconsistent".into(),
+                ));
+            }
+            let days = value
+                .get("difference_days")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| {
+                    ToolError::Execution("temporal.date_difference requires difference_days".into())
+                })?;
+            if (days - seconds as f64 / 86_400.0).abs() > f64::EPSILON {
+                return Err(ToolError::Execution(
+                    "temporal.date_difference difference_days is inconsistent".into(),
+                ));
+            }
+        }
+        "temporal.date_info" => {
+            let value_date = date("date")?;
+            let week = value_date.iso_week();
+            let leap = value_date.year() % 4 == 0
+                && (value_date.year() % 100 != 0 || value_date.year() % 400 == 0);
+            let days_in_month = match value_date.month() {
+                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                4 | 6 | 9 | 11 => 30,
+                _ if leap => 29,
+                _ => 28,
+            };
+            if string("weekday")? != value_date.format("%A").to_string()
+                || value.get("weekday_number_monday").and_then(Value::as_u64)
+                    != Some(value_date.weekday().number_from_monday() as u64)
+                || value.get("day_of_year").and_then(Value::as_u64)
+                    != Some(value_date.ordinal() as u64)
+                || value.get("iso_week").and_then(Value::as_u64) != Some(week.week() as u64)
+                || value.get("iso_week_year").and_then(Value::as_i64) != Some(week.year() as i64)
+                || value.get("month").and_then(Value::as_u64) != Some(value_date.month() as u64)
+                || string("month_name")? != value_date.format("%B").to_string()
+                || value.get("days_in_month").and_then(Value::as_i64) != Some(days_in_month as i64)
+                || value.get("year").and_then(Value::as_i64) != Some(value_date.year() as i64)
+                || value.get("leap_year").and_then(Value::as_bool) != Some(leap)
+                || value.get("days_in_year").and_then(Value::as_u64)
+                    != Some(if leap { 366 } else { 365 })
+            {
+                return Err(ToolError::Execution(
+                    "temporal.date_info fields are inconsistent".into(),
+                ));
+            }
+        }
+        "temporal.holidays" => {
+            let from = date("valid_from")?;
+            let to = date("valid_to")?;
+            if to < from
+                || value.get("holidays").and_then(Value::as_array).is_none()
+                || string("country_code").is_err()
+                || !matches!(string("holiday_type")?, "public" | "school")
+            {
+                return Err(ToolError::Execution(
+                    "temporal.holidays payload is incomplete or has an invalid range".into(),
+                ));
+            }
+        }
+        _ => {
+            return Err(ToolError::Execution(format!(
+                "no temporal artifact schema is registered for '{type_id}'"
+            )));
+        }
+    }
+
+    Ok(ArtifactValidation::Validated)
 }
 
 pub(crate) async fn resolve_datetime_artifact(
@@ -100,6 +278,16 @@ pub(crate) async fn resolve_datetime_artifact(
     let artifact = access.get(&reference).await.map_err(|error| {
         ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
     })?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(ToolError::Execution(format!(
+            "'{name}' artifact is not validated"
+        )));
+    }
+    validate_temporal_payload(
+        "temporal.resolved_datetime",
+        reference.schema_version,
+        &artifact.value,
+    )?;
     let datetime = artifact
         .value
         .get("datetime")
@@ -148,6 +336,16 @@ pub(crate) async fn resolve_date_artifact(
     let artifact = access.get(&reference).await.map_err(|error| {
         ToolError::Execution(format!("cannot access '{name}' artifact: {error}"))
     })?;
+    if artifact.metadata.validation != ArtifactValidation::Validated {
+        return Err(ToolError::Execution(format!(
+            "'{name}' artifact is not validated"
+        )));
+    }
+    validate_temporal_payload(
+        "temporal.resolved_date",
+        reference.schema_version,
+        &artifact.value,
+    )?;
     let date = artifact
         .value
         .get("date")
@@ -307,7 +505,8 @@ impl Tool for CalculateDateDifference {
         artifact_output_with_parents(context, "temporal.date_difference", "Date and time difference",
             json!({"start":s.to_rfc3339(),"end":e.to_rfc3339(),"difference_seconds":n,"difference_days":n as f64/86400.0,"calendar_days":e.date_naive().signed_duration_since(s.date_naive()).num_days(),"absolute_seconds":n.unsigned_abs()}),
             vec![start_ref, end_ref],
-        ).await
+        )
+        .await
     }
 }
 #[async_trait]
@@ -325,7 +524,8 @@ impl Tool for GetDateInfo {
         artifact_output_with_parents(context, "temporal.date_info", "Calendar date information",
             json!({"date":d.to_string(),"weekday":d.format("%A").to_string(),"weekday_number_monday":d.weekday().number_from_monday(),"day_of_year":d.ordinal(),"iso_week":w.week(),"iso_week_year":w.year(),"month":d.month(),"month_name":d.format("%B").to_string(),"days_in_month":(next-d).num_days()+d.day() as i64-1,"year":d.year(),"leap_year":leap,"days_in_year":if leap{366}else{365}}),
             vec![parent],
-        ).await
+        )
+        .await
     }
 }
 #[async_trait]
@@ -446,7 +646,6 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
         let keys: &[&str] = match name {
@@ -570,7 +769,6 @@ mod tests {
         let context = ToolContext {
             user_id: Some("user-1".into()),
             conversation_id: Some("conversation-1".into()),
-            run_id: Some(uuid::Uuid::new_v4()),
             ..ToolContext::default()
         };
 
@@ -601,7 +799,6 @@ mod tests {
                 &ToolContext {
                     user_id: Some("user-1".into()),
                     conversation_id: Some("conversation-1".into()),
-                    run_id: Some(uuid::Uuid::new_v4()),
                     ..ToolContext::default()
                 },
                 "artifact.inspect",
@@ -643,8 +840,194 @@ mod tests {
         let one_shot_inspection: Value = serde_json::from_str(&one_shot_inspection).unwrap();
         assert_eq!(one_shot_inspection["preview"]["date"], "2026-12-03");
     }
-}
+    #[test]
+    fn date_artifact_schema_rejects_malformed_payloads() {
+        let valid = json!({
+            "date": "2026-12-04",
+            "original_expression": "next Friday",
+            "resolved_at": "2026-12-04T10:00:00Z",
+            "interpretation": {
+                "kind": "parsed_date",
+                "original_expression": "next Friday"
+            }
+        });
+        assert_eq!(
+            validate_temporal_payload("temporal.resolved_date", 1, &valid).unwrap(),
+            ArtifactValidation::Validated
+        );
 
+        let invalid = json!({
+            "date": "2026-02-30",
+            "original_expression": "30 February",
+            "resolved_at": "not-a-timestamp",
+            "interpretation": { "kind": "parsed_date" }
+        });
+        assert!(validate_temporal_payload("temporal.resolved_date", 1, &invalid).is_err());
+        assert!(validate_temporal_payload("temporal.resolved_date", 2, &valid).is_err());
+    }
+
+    #[test]
+    fn datetime_artifact_schema_checks_timezone_consistency() {
+        let datetime = DateTime::parse_from_rfc3339("2026-01-15T12:00:00+01:00").unwrap();
+        let timezone = tz("Europe/Madrid").unwrap();
+        let local = datetime.with_timezone(&timezone);
+        let valid = json!({
+            "datetime": datetime.to_rfc3339(),
+            "date": local.date_naive().to_string(),
+            "timezone": "Europe/Madrid",
+            "utc_offset": local.offset().to_string(),
+            "abbreviation": local.format("%Z").to_string(),
+            "unix_timestamp": datetime.timestamp(),
+            "unix_timestamp_millis": datetime.timestamp_millis(),
+            "resolved_at": "2026-01-15T11:00:00Z",
+            "original_expression": "2026-01-15T12:00:00",
+            "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
+        });
+        assert_eq!(
+            validate_temporal_payload("temporal.resolved_datetime", 1, &valid).unwrap(),
+            ArtifactValidation::Validated
+        );
+
+        let mut invalid = valid.clone();
+        invalid["utc_offset"] = json!("+02:00");
+        assert!(validate_temporal_payload("temporal.resolved_datetime", 1, &invalid).is_err());
+    }
+
+    #[test]
+    fn rejects_ambiguous_and_nonexistent_local_times() {
+        let madrid = tz("Europe/Madrid").unwrap();
+        assert!(instant("2026-03-29T02:30:00", madrid).is_err());
+        assert!(instant("2026-10-25T02:30:00", madrid).is_err());
+    }
+
+    #[tokio::test]
+    async fn date_artifacts_cannot_be_reused_across_conversations() {
+        let store = Arc::new(InMemoryArtifactStore::new());
+        let mut registry = ToolRegistry::new(store);
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_date".into(),
+                    description: "Parse a calendar date".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDate,
+            )
+            .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "get_date_info".into(),
+                    description: "Get date metadata".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                GetDateInfo,
+            )
+            .unwrap();
+
+        let owner_context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-a".into()),
+            ..ToolContext::default()
+        };
+        let parsed = registry
+            .execute(&owner_context, "parse_date", json!({"value": "2026-12-04"}))
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&parsed).unwrap();
+
+        let other_context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-b".into()),
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(
+                &other_context,
+                "get_date_info",
+                json!({"date": parsed["artifact"]["reference"]}),
+            )
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn parsed_date_is_created_as_a_validated_date_artifact() {
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_date".into(),
+                    description: "Parse a calendar date".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDate,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            ..ToolContext::default()
+        };
+        let result = registry
+            .execute(&context, "parse_date", json!({"value": "2026-12-04"}))
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            result["artifact"]["reference"]["type_id"],
+            "temporal.resolved_date"
+        );
+        assert_eq!(result["artifact"]["validation"], "validated");
+    }
+
+    #[tokio::test]
+    async fn date_only_operations_reject_datetime_artifacts() {
+        let mut registry = ToolRegistry::new(Arc::new(InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "parse_datetime".into(),
+                    description: "Parse a datetime".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                ParseDateTime,
+            )
+            .unwrap();
+        registry
+            .register(
+                ToolDefinition {
+                    name: "get_date_info".into(),
+                    description: "Get date metadata".into(),
+                    parameters: json!({"type": "object"}),
+                },
+                GetDateInfo,
+            )
+            .unwrap();
+        let context = ToolContext {
+            user_id: Some("user-1".into()),
+            conversation_id: Some("conversation-1".into()),
+            ..ToolContext::default()
+        };
+        let parsed = registry
+            .execute(
+                &context,
+                "parse_datetime",
+                json!({"value": "2026-12-04T10:00:00Z"}),
+            )
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&parsed).unwrap();
+        let result = registry
+            .execute(
+                &context,
+                "get_date_info",
+                json!({"date": parsed["artifact"]["reference"]}),
+            )
+            .await;
+        assert!(result.is_err());
+    }
+}
 #[async_trait]
 impl Tool for ParseDate {
     async fn execute(&self, context: &ToolContext, arguments: Value) -> Result<String, ToolError> {
