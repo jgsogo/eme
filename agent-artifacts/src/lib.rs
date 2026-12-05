@@ -22,6 +22,7 @@ mod artifact_ref;
 mod artifact_scope;
 mod artifact_store;
 mod artifact_validation;
+mod temporal_validation;
 mod in_memory_artifact_store;
 mod new_artifact;
 
@@ -37,6 +38,7 @@ pub use artifact_ref::ArtifactRef;
 pub use artifact_scope::ArtifactScope;
 pub use artifact_store::ArtifactStore;
 pub use artifact_validation::ArtifactValidation;
+pub use temporal_validation::validate_temporal_reference;
 pub use in_memory_artifact_store::{DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, InMemoryArtifactStore};
 pub use new_artifact::NewArtifact;
 
