@@ -14,7 +14,6 @@ fn required_string<'a>(value: &'a Value, type_id: &str, name: &str) -> Result<&'
         .ok_or_else(|| format!("'{type_id}' payload requires non-empty '{name}'"))
 }
 
-
 fn validate_original_expression(value: &Value, type_id: &str) -> Result<(), String> {
     let original = required_string(value, type_id, "original_expression")?;
     let interpretation_original = value
@@ -162,7 +161,6 @@ mod tests {
         assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &value).is_ok());
     }
 
-
     #[test]
     fn requires_nested_original_expression_to_match_for_dates_and_datetimes() {
         let date = json!({
@@ -177,12 +175,17 @@ mod tests {
         assert!(validate_temporal_reference("temporal.resolved_date", 1, &date).is_ok());
 
         let mut missing_date = date.clone();
-        missing_date["interpretation"].as_object_mut().unwrap().remove("original_expression");
+        missing_date["interpretation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("original_expression");
         assert!(validate_temporal_reference("temporal.resolved_date", 1, &missing_date).is_err());
 
         let mut mismatched_date = date.clone();
         mismatched_date["interpretation"]["original_expression"] = json!("tomorrow");
-        assert!(validate_temporal_reference("temporal.resolved_date", 1, &mismatched_date).is_err());
+        assert!(
+            validate_temporal_reference("temporal.resolved_date", 1, &mismatched_date).is_err()
+        );
 
         let datetime = json!({
             "datetime": "2026-12-05T12:00:00+01:00",
@@ -203,12 +206,20 @@ mod tests {
         assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &datetime).is_ok());
 
         let mut missing_datetime = datetime.clone();
-        missing_datetime["interpretation"].as_object_mut().unwrap().remove("original_expression");
-        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &missing_datetime).is_err());
+        missing_datetime["interpretation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("original_expression");
+        assert!(
+            validate_temporal_reference("temporal.resolved_datetime", 1, &missing_datetime).is_err()
+        );
 
         let mut mismatched_datetime = datetime;
         mismatched_datetime["interpretation"]["original_expression"] = json!("tomorrow at noon");
-        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &mismatched_datetime).is_err());
+        assert!(
+            validate_temporal_reference("temporal.resolved_datetime", 1, &mismatched_datetime)
+                .is_err()
+        );
     }
 
     #[test]
