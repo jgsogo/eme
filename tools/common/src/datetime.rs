@@ -82,7 +82,10 @@ pub(crate) fn validate_temporal_payload(
     schema_version: u32,
     value: &Value,
 ) -> Result<ArtifactValidation, ToolError> {
-    if matches!(type_id, "temporal.resolved_datetime" | "temporal.resolved_date") {
+    if matches!(
+        type_id,
+        "temporal.resolved_datetime" | "temporal.resolved_date"
+    ) {
         validate_temporal_reference(type_id, schema_version, value)
             .map_err(ToolError::Execution)?;
     }
