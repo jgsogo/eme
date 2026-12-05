@@ -1,5 +1,5 @@
 name = "common.calendar.get_holidays"
-description = "Retrieve official public holidays or school holidays for a country and range bounded by resolved temporal artifacts. Returns a temporal.holidays artifact."
+description = "Retrieve official public holidays or school holidays for a country and range bounded by temporal.resolved_date artifacts. Returns a temporal.holidays artifact."
 
 [parameters]
 type = "object"
@@ -17,8 +17,10 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.valid_from.properties.type_id]
 type = "string"
+const = "temporal.resolved_date"
 [parameters.properties.valid_from.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.valid_from.properties.revision]
 type = "integer"
 [parameters.properties.valid_to]
@@ -28,8 +30,10 @@ required = ["id", "type_id", "schema_version", "revision"]
 type = "string"
 [parameters.properties.valid_to.properties.type_id]
 type = "string"
+const = "temporal.resolved_date"
 [parameters.properties.valid_to.properties.schema_version]
 type = "integer"
+const = 1
 [parameters.properties.valid_to.properties.revision]
 type = "integer"
 [parameters.properties.language_code]

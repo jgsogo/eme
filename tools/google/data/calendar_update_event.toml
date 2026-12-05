@@ -1,5 +1,5 @@
 name = "google.update_event"
-description = "Update an event identified by a google.calendar_event artifact. When changing its time, provide both resolved datetime artifact references. Returns only a new google.calendar_event artifact reference."
+description = "Update a timed event identified by a google.calendar_event artifact. When changing its time, provide both resolved datetime artifact references. All-day event creation or conversion is not supported. Returns only a new google.calendar_event artifact reference."
 
 [parameters]
 type = "object"

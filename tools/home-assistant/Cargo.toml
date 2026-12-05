@@ -5,6 +5,7 @@ edition = "2024"
 description = "Home Assistant REST API integration for the EME agent platform."
 
 [dependencies]
+agent-artifacts = { path = "../../agent-artifacts" }
 agent-config = { path = "../../agent-config" }
 agent-runtime = { path = "../../agent-runtime" }
 async-trait = { workspace = true }
@@ -14,6 +15,5 @@ thiserror = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-agent-artifacts = { path = "../../agent-artifacts" }
 tokio = { workspace = true }
 wiremock = { workspace = true }
