@@ -360,6 +360,22 @@ fn migrate_temporal_datetime_artifacts(
             .filter(|timezone| {
                 *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
             })
+            .or_else(|| {
+                value
+                    .pointer("/transformation/source_timezone")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| {
+                        *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+                    })
+            })
+            .or_else(|| {
+                value
+                    .get("timezone")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| {
+                        *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+                    })
+            })
             .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
             .to_owned();
         interpretation.insert("kind".into(), serde_json::json!(kind));
