@@ -149,7 +149,7 @@ pub(crate) fn validate_temporal_payload(
                 let local = datetime.with_timezone(&tz(timezone)?);
                 (
                     local.date_naive().to_string(),
-                    local.offset().to_string(),
+                    local.format("%:z").to_string(),
                     local.format("%Z").to_string(),
                 )
             };
@@ -468,7 +468,7 @@ impl Tool for GetTimezone {
                 "datetime": now.to_rfc3339_opts(SecondsFormat::Millis, false),
                 "date": now.date_naive().to_string(),
                 "timezone": timezone.name(),
-                "utc_offset": now.offset().to_string(),
+                "utc_offset": now.format("%:z").to_string(),
                 "abbreviation": now.format("%Z").to_string(),
                 "unix_timestamp": now.timestamp(),
                 "unix_timestamp_millis": now.timestamp_millis(),
@@ -509,7 +509,7 @@ impl Tool for ConvertTimezone {
                 "datetime": converted.to_rfc3339_opts(SecondsFormat::Millis, false),
                 "date": converted.date_naive().to_string(),
                 "timezone": target_timezone.name(),
-                "utc_offset": converted.offset().to_string(),
+                "utc_offset": converted.format("%:z").to_string(),
                 "abbreviation": converted.format("%Z").to_string(),
                 "unix_timestamp": converted.timestamp(),
                 "unix_timestamp_millis": converted.timestamp_millis(),
