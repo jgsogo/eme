@@ -71,14 +71,11 @@ pub fn validate_temporal_reference(
             if required_string(value, type_id, "date")? != date
                 || required_string(value, type_id, "utc_offset")? != offset
                 || required_string(value, type_id, "abbreviation")? != abbreviation
-                || value.get("unix_timestamp").and_then(Value::as_i64)
-                    != Some(datetime.timestamp())
+                || value.get("unix_timestamp").and_then(Value::as_i64) != Some(datetime.timestamp())
                 || value.get("unix_timestamp_millis").and_then(Value::as_i64)
                     != Some(datetime.timestamp_millis())
             {
-                return Err(
-                    "temporal.resolved_datetime derived fields are inconsistent".into(),
-                );
+                return Err("temporal.resolved_datetime derived fields are inconsistent".into());
             }
             let resolved_at = required_string(value, type_id, "resolved_at")?;
             if resolved_at != TEMPORAL_UNKNOWN_SENTINEL {
@@ -149,9 +146,7 @@ mod tests {
     #[test]
     fn rejects_incomplete_and_unsupported_temporal_references() {
         let incomplete = json!({"datetime": "2026-12-05T12:00:00Z"});
-        assert!(
-            validate_temporal_reference("temporal.resolved_datetime", 1, &incomplete).is_err()
-        );
+        assert!(validate_temporal_reference("temporal.resolved_datetime", 1, &incomplete).is_err());
         assert!(validate_temporal_reference("temporal.resolved_date", 2, &json!({})).is_err());
     }
 }
