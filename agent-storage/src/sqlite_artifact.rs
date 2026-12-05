@@ -768,10 +768,8 @@ mod tests {
 
     #[tokio::test]
     async fn open_migrates_file_backed_timezone_converted_artifacts_and_preserves_references() {
-        let path = std::env::temp_dir().join(format!(
-            "eme-legacy-artifacts-{}.sqlite",
-            Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("eme-legacy-artifacts-{}.sqlite", Uuid::new_v4()));
         let owner = access();
         let store = SqliteArtifactStore::open(&path).unwrap();
         let mut legacy = new_artifact(ArtifactScope::Conversation {
