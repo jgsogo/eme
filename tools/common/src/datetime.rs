@@ -142,7 +142,7 @@ pub(crate) fn validate_temporal_payload(
             let (local_date, utc_offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
                 (
                     datetime.date_naive().to_string(),
-                    datetime.offset().to_string(),
+                    datetime.format("%:z").to_string(),
                     TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
                 )
             } else {
@@ -628,7 +628,7 @@ impl Tool for ParseDateTime {
                     "datetime": datetime,
                     "date": local.date_naive().to_string(),
                     "timezone": z.name(),
-                    "utc_offset": local.offset().to_string(),
+                    "utc_offset": local.format("%:z").to_string(),
                     "abbreviation": local.format("%Z").to_string(),
                     "unix_timestamp": d.timestamp(),
                     "unix_timestamp_millis": d.timestamp_millis(),
@@ -907,7 +907,7 @@ mod tests {
             "datetime": datetime.to_rfc3339(),
             "date": local.date_naive().to_string(),
             "timezone": "Europe/Madrid",
-            "utc_offset": local.offset().to_string(),
+            "utc_offset": local.format("%:z").to_string(),
             "abbreviation": local.format("%Z").to_string(),
             "unix_timestamp": datetime.timestamp(),
             "unix_timestamp_millis": datetime.timestamp_millis(),
