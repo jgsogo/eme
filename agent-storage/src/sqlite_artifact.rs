@@ -808,6 +808,12 @@ mod tests {
                     ],
                 )
                 .unwrap();
+            connection
+                .execute(
+                    "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                    ["0015_temporal_datetime_metadata"],
+                )
+                .unwrap();
         }
         drop(store);
 
