@@ -265,16 +265,25 @@ fn migrate_temporal_datetime_artifacts(
         let datetime = DateTime::parse_from_rfc3339(datetime_text)
             .map_err(|_| ArtifactError::StoreUnavailable)?;
 
-        let timezone = match value
+        let timezone_name = value
             .get("timezone")
             .and_then(serde_json::Value::as_str)
             .filter(|timezone| !timezone.is_empty())
-        {
-            Some(TEMPORAL_UNKNOWN_SENTINEL) | None => TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+            .or_else(|| {
+                value
+                    .pointer("/interpretation/timezone")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|timezone| !timezone.is_empty())
+            });
+        let timezone = match timezone_name {
+            Some(name) if name == TEMPORAL_UNKNOWN_SENTINEL => {
+                TEMPORAL_UNKNOWN_SENTINEL.to_owned()
+            }
             Some(name) => {
                 let _: Tz = name.parse().map_err(|_| ArtifactError::StoreUnavailable)?;
                 name.to_owned()
             }
+            None => TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
         };
 
         let (date, utc_offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
@@ -297,6 +306,12 @@ fn migrate_temporal_datetime_artifacts(
             .get("original_expression")
             .and_then(serde_json::Value::as_str)
             .filter(|expression| !expression.trim().is_empty())
+            .or_else(|| {
+                value
+                    .pointer("/interpretation/original_expression")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|expression| !expression.trim().is_empty())
+            })
             .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
             .to_owned();
         let resolved_at = value
@@ -339,8 +354,19 @@ fn migrate_temporal_datetime_artifacts(
             .filter(|kind| matches!(*kind, "clock" | "parsed_expression"))
             .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
             .to_owned();
+        let interpretation_timezone = interpretation
+            .get("timezone")
+            .and_then(serde_json::Value::as_str)
+            .filter(|timezone| {
+                *timezone == TEMPORAL_UNKNOWN_SENTINEL || timezone.parse::<Tz>().is_ok()
+            })
+            .unwrap_or(TEMPORAL_UNKNOWN_SENTINEL)
+            .to_owned();
         interpretation.insert("kind".into(), serde_json::json!(kind));
-        interpretation.insert("timezone".into(), serde_json::json!(timezone));
+        interpretation.insert(
+            "timezone".into(),
+            serde_json::json!(interpretation_timezone),
+        );
 
         let migrated_json =
             serde_json::to_string(&artifact).map_err(|_| ArtifactError::StoreUnavailable)?;
