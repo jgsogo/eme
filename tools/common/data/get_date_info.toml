@@ -13,7 +13,6 @@ type = "string"
 [parameters.properties.date.properties.type_id]
 type = "string"
 const = "temporal.resolved_date"
-const = "temporal.resolved_datetime"
 [parameters.properties.date.properties.schema_version]
 type = "integer"
 const = 1
