@@ -139,27 +139,25 @@ pub(crate) fn validate_temporal_payload(
                 ))
             })?;
             let timezone = string("timezone")?;
-            let (local_date, utc_offset, abbreviation) =
-                if timezone == TEMPORAL_UNKNOWN_SENTINEL {
-                    (
-                        datetime.date_naive().to_string(),
-                        datetime.offset().to_string(),
-                        TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
-                    )
-                } else {
-                    let local = datetime.with_timezone(&tz(timezone)?);
-                    (
-                        local.date_naive().to_string(),
-                        local.offset().to_string(),
-                        local.format("%Z").to_string(),
-                    )
-                };
+            let (local_date, utc_offset, abbreviation) = if timezone == TEMPORAL_UNKNOWN_SENTINEL {
+                (
+                    datetime.date_naive().to_string(),
+                    datetime.offset().to_string(),
+                    TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
+                )
+            } else {
+                let local = datetime.with_timezone(&tz(timezone)?);
+                (
+                    local.date_naive().to_string(),
+                    local.offset().to_string(),
+                    local.format("%Z").to_string(),
+                )
+            };
 
             if string("date")? != local_date
                 || string("utc_offset")? != utc_offset
                 || string("abbreviation")? != abbreviation
-                || value.get("unix_timestamp").and_then(Value::as_i64)
-                    != Some(datetime.timestamp())
+                || value.get("unix_timestamp").and_then(Value::as_i64) != Some(datetime.timestamp())
                 || value.get("unix_timestamp_millis").and_then(Value::as_i64)
                     != Some(datetime.timestamp_millis())
             {
@@ -943,16 +941,13 @@ mod tests {
             }
         });
         assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &migrated_legacy)
-                .unwrap(),
+            validate_temporal_payload("temporal.resolved_datetime", 1, &migrated_legacy).unwrap(),
             ArtifactValidation::Validated
         );
 
         let mut incomplete = migrated_legacy.clone();
         incomplete.as_object_mut().unwrap().remove("resolved_at");
-        assert!(
-            validate_temporal_payload("temporal.resolved_datetime", 1, &incomplete).is_err()
-        );
+        assert!(validate_temporal_payload("temporal.resolved_datetime", 1, &incomplete).is_err());
         assert!(
             validate_temporal_payload("temporal.resolved_datetime", 2, &migrated_legacy).is_err()
         );
