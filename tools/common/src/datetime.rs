@@ -192,10 +192,8 @@ pub(crate) fn validate_temporal_payload(
                         "temporal.resolved_datetime requires interpretation.timezone".into(),
                     )
                 })?;
-            if interpretation_timezone != timezone {
-                return Err(ToolError::Execution(
-                    "temporal.resolved_datetime interpretation timezone is inconsistent".into(),
-                ));
+            if interpretation_timezone != TEMPORAL_UNKNOWN_SENTINEL {
+                tz(interpretation_timezone)?;
             }
             if timezone != TEMPORAL_UNKNOWN_SENTINEL {
                 tz(timezone)?;
