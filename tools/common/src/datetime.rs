@@ -569,7 +569,13 @@ impl Tool for GetDateInfo {
 impl Tool for ParseDateTime {
     async fn execute(&self, context: &ToolContext, a: Value) -> Result<String, ToolError> {
         let s = req(&a, "value")?;
-        let z = tz(a.get("timezone").and_then(Value::as_str).unwrap_or("UTC"))?;
+        let timezone = a.get("timezone").and_then(Value::as_str);
+        if DateTime::parse_from_rfc3339(s).is_err() && timezone.is_none() {
+            return Err(ToolError::Execution(
+                "timezone is required when the datetime value has no explicit UTC offset".into(),
+            ));
+        }
+        let z = tz(timezone.unwrap_or("UTC"))?;
         let d = if let Some(f) = a.get("format").and_then(Value::as_str) {
             let n = NaiveDateTime::parse_from_str(s, f)
                 .or_else(|_| {
