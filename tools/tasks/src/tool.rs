@@ -73,8 +73,7 @@ async fn resolve_at_artifact(
             "temporal.resolved_datetime artifact contains an invalid datetime: {error}"
         ))
     })?;
-    if artifact.value.get("unix_timestamp").and_then(Value::as_i64)
-        != Some(parsed.timestamp())
+    if artifact.value.get("unix_timestamp").and_then(Value::as_i64) != Some(parsed.timestamp())
     {
         return Err(ToolError::Execution(
             "temporal.resolved_datetime artifact has inconsistent timestamp metadata".into(),
