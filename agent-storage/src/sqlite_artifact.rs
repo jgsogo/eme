@@ -768,7 +768,10 @@ mod tests {
 
     #[tokio::test]
     async fn open_migrates_file_backed_timezone_converted_artifacts_and_preserves_references() {
-        let path = std::env::temp_dir().join(format!("eme-legacy-artifacts-{}.sqlite", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!(
+            "eme-legacy-artifacts-{}.sqlite",
+            Uuid::new_v4()
+        ));
         let owner = access();
         let store = SqliteArtifactStore::open(&path).unwrap();
         let mut legacy = new_artifact(ArtifactScope::Conversation {
@@ -786,9 +789,8 @@ mod tests {
 
         // Simulate the legacy persisted representation, then close the store so
         // the public open path—not a direct migration helper call—does the work.
-        let mut serialized = serde_json::to_value(
-            store.get(&owner, &descriptor.reference).await.unwrap()
-        ).unwrap();
+        let mut serialized =
+            serde_json::to_value(store.get(&owner, &descriptor.reference).await.unwrap()).unwrap();
         serialized["value"] = json!({
             "datetime": "2026-01-15T11:00:00Z",
             "transformation": {
@@ -799,13 +801,15 @@ mod tests {
         });
         {
             let connection = store.connection.lock().await;
-            connection.execute(
-                "UPDATE artifacts SET artifact_json = ?1 WHERE id = ?2",
-                params![
-                    serde_json::to_string(&serialized).unwrap(),
-                    descriptor.reference.id.to_string()
-                ],
-            ).unwrap();
+            connection
+                .execute(
+                    "UPDATE artifacts SET artifact_json = ?1 WHERE id = ?2",
+                    params![
+                        serde_json::to_string(&serialized).unwrap(),
+                        descriptor.reference.id.to_string()
+                    ],
+                )
+                .unwrap();
         }
         drop(store);
 
