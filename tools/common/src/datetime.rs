@@ -965,7 +965,11 @@ mod tests {
             "unix_timestamp_millis": datetime.timestamp_millis(),
             "resolved_at": "2026-01-15T11:00:00Z",
             "original_expression": "2026-01-15T12:00:00",
-            "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
+            "interpretation": {
+                "kind": "parsed_expression",
+                "timezone": "Europe/Madrid",
+                "original_expression": "2026-01-15T12:00:00"
+            }
         });
         assert_eq!(
             validate_temporal_payload("temporal.resolved_datetime", 1, &valid).unwrap(),
@@ -991,7 +995,8 @@ mod tests {
             "resolved_at": TEMPORAL_UNKNOWN_SENTINEL,
             "interpretation": {
                 "kind": TEMPORAL_UNKNOWN_SENTINEL,
-                "timezone": "Europe/Madrid"
+                "timezone": "Europe/Madrid",
+                "original_expression": TEMPORAL_UNKNOWN_SENTINEL
             }
         });
         assert_eq!(
