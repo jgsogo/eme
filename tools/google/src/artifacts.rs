@@ -1,7 +1,8 @@
 //! Shared artifact creation and resolution for Google Calendar tools.
 
 use agent_artifacts::{
-    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation, NewArtifact,
+    validate_temporal_reference, ArtifactProvenance, ArtifactRef, ArtifactScope, ArtifactValidation,
+    NewArtifact,
 };
 use agent_runtime::{ToolContext, ToolError};
 use chrono::Utc;
@@ -191,10 +192,21 @@ pub(crate) async fn resolve_calendar_event_artifact(
             &format!("'{name}' artifact is not validated"),
         ));
     }
-    if artifact.value.get("calendar_id").and_then(Value::as_str).is_none_or(str::is_empty)
-        || artifact.value.pointer("/event/id").and_then(Value::as_str).is_none_or(str::is_empty)
+    if artifact
+        .value
+        .get("calendar_id")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+        || artifact
+            .value
+            .pointer("/event/id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
     {
-        return Err(invalid(tool, &format!("'{name}' calendar event payload is incomplete")));
+        return Err(invalid(
+            tool,
+            &format!("'{name}' calendar event payload is incomplete"),
+        ));
     }
     let calendar_id = artifact
         .value
