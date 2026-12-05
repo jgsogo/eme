@@ -115,7 +115,9 @@ impl Tool for HomeAssistantTool {
                     Self::validate_identifier(entity_id, "entity_id", tool_name)?;
                 }
                 let timestamp = resolve_history_timestamp(context, &arguments).await?;
-                client.get_history(&token, entity_id, timestamp.as_deref()).await
+                client
+                    .get_history(&token, entity_id, timestamp.as_deref())
+                    .await
             }
             Operation::GetConfig => client.get_config(&token).await,
         }
@@ -134,14 +136,13 @@ async fn resolve_history_timestamp(
     let Some(value) = arguments.get("timestamp").filter(|value| !value.is_null()) else {
         return Ok(None);
     };
-    let reference: ArtifactRef = serde_json::from_value(value.clone()).map_err(|error| {
-        ToolError::InvalidArguments {
+    let reference: ArtifactRef =
+        serde_json::from_value(value.clone()).map_err(|error| ToolError::InvalidArguments {
             tool_name: "home_assistant.get_history".into(),
             errors: vec![format!(
                 "'timestamp' must be a temporal.resolved_datetime artifact reference: {error}"
             )],
-        }
-    })?;
+        })?;
     if reference.type_id != "temporal.resolved_datetime" || reference.schema_version != 1 {
         return Err(ToolError::InvalidArguments {
             tool_name: "home_assistant.get_history".into(),
