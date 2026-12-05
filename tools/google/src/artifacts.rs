@@ -196,10 +196,21 @@ pub(crate) async fn resolve_calendar_event_artifact(
             &format!("'{name}' artifact is not validated"),
         ));
     }
-    if artifact.value.get("calendar_id").and_then(Value::as_str).is_none_or(str::is_empty)
-        || artifact.value.pointer("/event/id").and_then(Value::as_str).is_none_or(str::is_empty)
+    if artifact
+        .value
+        .get("calendar_id")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+        || artifact
+            .value
+            .pointer("/event/id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
     {
-        return Err(invalid(tool, &format!("'{name}' calendar event payload is incomplete")));
+        return Err(invalid(
+            tool,
+            &format!("'{name}' calendar event payload is incomplete"),
+        ));
     }
     let calendar_id = artifact
         .value
