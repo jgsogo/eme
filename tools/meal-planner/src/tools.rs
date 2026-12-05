@@ -3,7 +3,7 @@ use crate::{
     MealArrangement, MealPlannerStore, MealType, MealWeekday, NewShoppingListItem, RecipeDraft,
     SchoolMenuDraft, ShoppingListItemUpdate, WeeklyPlanDraft,
 };
-use agent_artifacts::{ArtifactRef, ArtifactValidation};
+use agent_artifacts::{ArtifactRef, ArtifactValidation, validate_temporal_reference};
 use agent_runtime::{Tool, ToolContext, ToolError, ToolRegistry};
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -208,6 +208,12 @@ async fn resolve_date_fields(ctx: &ToolContext, mut arguments: Value) -> Result<
         if artifact.metadata.validation != ArtifactValidation::Validated {
             return Err(failure("temporal.resolved_date artifact is not validated"));
         }
+        validate_temporal_reference(
+            "temporal.resolved_date",
+            reference.schema_version,
+            &artifact.value,
+        )
+        .map_err(failure)?;
         let date = artifact
             .value
             .get("date")
