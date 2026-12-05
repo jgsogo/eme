@@ -918,13 +918,13 @@ mod tests {
             "interpretation": { "kind": "parsed_expression", "timezone": "Europe/Madrid" }
         });
         assert_eq!(
-            validate_temporal_payload("temporal.resolved_datetime", 2, &valid).unwrap(),
+            validate_temporal_payload("temporal.resolved_datetime", 1, &valid).unwrap(),
             ArtifactValidation::Validated
         );
 
         let mut invalid = valid.clone();
         invalid["utc_offset"] = json!("+02:00");
-        assert!(validate_temporal_payload("temporal.resolved_datetime", 2, &invalid).is_err());
+        assert!(validate_temporal_payload("temporal.resolved_datetime", 1, &invalid).is_err());
     }
 
     #[test]
