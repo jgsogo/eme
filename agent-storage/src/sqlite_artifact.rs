@@ -152,6 +152,51 @@ impl SqliteArtifactStore {
         Ok(artifacts)
     }
 
+    /// List payload-free descriptors for one authorized artifact scope.
+    ///
+    /// This is intended for discovery, not payload retrieval: callers must still
+    /// resolve a selected reference through `get` or `describe`, which repeats
+    /// the normal authorization and expiry checks. Expired artifacts are omitted.
+    pub async fn list_scope(
+        &self,
+        access: &ArtifactAccessContext,
+        scope: &ArtifactScope,
+    ) -> Result<Vec<ArtifactDescriptor>, ArtifactError> {
+        if access.principal_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "principal_id must not be empty".into(),
+            ));
+        }
+        let (kind, id) = scope_parts(scope);
+        if id.trim().is_empty() || !scope_is_authorized(access, kind, &id) {
+            return Err(ArtifactError::InvalidScope);
+        }
+
+        let connection = self.connection.lock().await;
+        let mut statement = connection
+            .prepare(
+                "SELECT descriptor_json FROM artifacts
+                 WHERE owner_id = ?1
+                   AND scope_kind = ?2
+                   AND scope_id = ?3
+                   AND (expires_at IS NULL OR expires_at > ?4)
+                 ORDER BY created_at DESC
+                 LIMIT 100",
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map(
+                params![access.principal_id, kind, id, Utc::now().to_rfc3339()],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        rows.map(|row| {
+            let json = row.map_err(|_| ArtifactError::StoreUnavailable)?;
+            serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)
+        })
+        .collect()
+    }
+
     /// Open or create an artifact database at the supplied path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
         let mut connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -1085,6 +1130,55 @@ mod tests {
             error,
             ArtifactError::PayloadTooLarge { max_bytes: 8, .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn lists_payload_free_descriptors_only_for_the_authorized_scope() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let owner = access();
+        let scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        };
+        let first = store
+            .create(&owner, new_artifact(scope.clone()))
+            .await
+            .unwrap();
+        let mut expired = new_artifact(scope.clone());
+        expired.expires_at = Some(Utc::now() - chrono::Duration::seconds(1));
+        store.create(&owner, expired).await.unwrap();
+
+        let mut other_conversation = owner.clone();
+        other_conversation.conversation_id = Some("conversation-2".into());
+        store
+            .create(
+                &other_conversation,
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-2".into(),
+                }),
+            )
+            .await
+            .unwrap();
+
+        let mut other_owner = owner.clone();
+        other_owner.principal_id = "user-2".into();
+        store
+            .create(&other_owner, new_artifact(scope.clone()))
+            .await
+            .unwrap();
+
+        let descriptors = store.list_scope(&owner, &scope).await.unwrap();
+        assert_eq!(descriptors.len(), 1);
+        assert_eq!(descriptors[0], first);
+        let serialized = serde_json::to_string(&descriptors).unwrap();
+        assert!(!serialized.contains("payload"));
+
+        let unauthorized_scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-2".into(),
+        };
+        assert_eq!(
+            store.list_scope(&owner, &unauthorized_scope).await,
+            Err(ArtifactError::InvalidScope)
+        );
     }
 
     #[tokio::test]
