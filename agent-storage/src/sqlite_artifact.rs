@@ -207,7 +207,6 @@ impl SqliteArtifactStore {
     }
 }
 
-
 /// Backfill the strict datetime payload contract without changing artifact
 /// identity, revision, schema version, descriptors, or references.
 ///
@@ -216,7 +215,9 @@ fn migrate_temporal_datetime_artifacts(
     connection: &mut Connection,
 ) -> Result<usize, ArtifactError> {
     connection
-        .execute_batch(include_str!("../migrations/0015_temporal_datetime_metadata.sql"))
+        .execute_batch(include_str!(
+            "../migrations/0015_temporal_datetime_metadata.sql"
+        ))
         .map_err(|_| ArtifactError::StoreUnavailable)?;
 
     let transaction = connection
@@ -276,9 +277,7 @@ fn migrate_temporal_datetime_artifacts(
                     .filter(|timezone| !timezone.is_empty())
             });
         let timezone = match timezone_name {
-            Some(name) if name == TEMPORAL_UNKNOWN_SENTINEL => {
-                TEMPORAL_UNKNOWN_SENTINEL.to_owned()
-            }
+            Some(name) if name == TEMPORAL_UNKNOWN_SENTINEL => TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
             Some(name) => {
                 let _: Tz = name.parse().map_err(|_| ArtifactError::StoreUnavailable)?;
                 name.to_owned()
@@ -293,7 +292,9 @@ fn migrate_temporal_datetime_artifacts(
                 TEMPORAL_UNKNOWN_SENTINEL.to_owned(),
             )
         } else {
-            let zone: Tz = timezone.parse().map_err(|_| ArtifactError::StoreUnavailable)?;
+            let zone: Tz = timezone
+                .parse()
+                .map_err(|_| ArtifactError::StoreUnavailable)?;
             let local = datetime.with_timezone(&zone);
             (
                 local.date_naive().to_string(),
@@ -399,10 +400,7 @@ fn migrate_temporal_datetime_artifacts(
     transaction
         .execute(
             "INSERT INTO artifact_migrations (migration_id, applied_at) VALUES (?1, ?2)",
-            params![
-                "0015_temporal_datetime_metadata",
-                Utc::now().to_rfc3339()
-            ],
+            params!["0015_temporal_datetime_metadata", Utc::now().to_rfc3339()],
         )
         .map_err(|_| ArtifactError::StoreUnavailable)?;
     transaction
@@ -700,7 +698,6 @@ mod tests {
         }
     }
 
-
     #[tokio::test]
     async fn migrates_legacy_datetime_payloads_without_changing_references() {
         let store = SqliteArtifactStore::open_in_memory().unwrap();
@@ -724,9 +721,15 @@ mod tests {
                     ["0015_temporal_datetime_metadata"],
                 )
                 .unwrap();
-            assert_eq!(migrate_temporal_datetime_artifacts(&mut connection).unwrap(), 1);
+            assert_eq!(
+                migrate_temporal_datetime_artifacts(&mut connection).unwrap(),
+                1
+            );
             // The marker makes the migration idempotent.
-            assert_eq!(migrate_temporal_datetime_artifacts(&mut connection).unwrap(), 0);
+            assert_eq!(
+                migrate_temporal_datetime_artifacts(&mut connection).unwrap(),
+                0
+            );
         }
 
         let migrated = store.get(&owner, &descriptor.reference).await.unwrap();
@@ -738,10 +741,19 @@ mod tests {
         assert_eq!(migrated.value["abbreviation"], "CET");
         assert_eq!(migrated.value["unix_timestamp"], 1768474800_i64);
         assert_eq!(migrated.value["unix_timestamp_millis"], 1768474800000_i64);
-        assert_eq!(migrated.value["original_expression"], TEMPORAL_UNKNOWN_SENTINEL);
+        assert_eq!(
+            migrated.value["original_expression"],
+            TEMPORAL_UNKNOWN_SENTINEL
+        );
         assert_eq!(migrated.value["resolved_at"], TEMPORAL_UNKNOWN_SENTINEL);
-        assert_eq!(migrated.value["interpretation"]["kind"], TEMPORAL_UNKNOWN_SENTINEL);
-        assert_eq!(migrated.value["interpretation"]["timezone"], "Europe/Madrid");
+        assert_eq!(
+            migrated.value["interpretation"]["kind"],
+            TEMPORAL_UNKNOWN_SENTINEL
+        );
+        assert_eq!(
+            migrated.value["interpretation"]["timezone"],
+            "Europe/Madrid"
+        );
     }
 
     #[tokio::test]
