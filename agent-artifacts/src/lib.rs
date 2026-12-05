@@ -22,9 +22,9 @@ mod artifact_ref;
 mod artifact_scope;
 mod artifact_store;
 mod artifact_validation;
-mod temporal_validation;
 mod in_memory_artifact_store;
 mod new_artifact;
+mod temporal_validation;
 
 pub use artifact::Artifact;
 pub use artifact_access_context::ArtifactAccessContext;
@@ -38,9 +38,9 @@ pub use artifact_ref::ArtifactRef;
 pub use artifact_scope::ArtifactScope;
 pub use artifact_store::ArtifactStore;
 pub use artifact_validation::ArtifactValidation;
-pub use temporal_validation::validate_temporal_reference;
 pub use in_memory_artifact_store::{DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, InMemoryArtifactStore};
 pub use new_artifact::NewArtifact;
+pub use temporal_validation::validate_temporal_reference;
 
 /// Explicit sentinel for temporal metadata that cannot be recovered from legacy artifacts.
 pub const TEMPORAL_UNKNOWN_SENTINEL: &str = "unknown";
