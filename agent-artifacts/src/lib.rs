@@ -39,3 +39,6 @@ pub use artifact_store::ArtifactStore;
 pub use artifact_validation::ArtifactValidation;
 pub use in_memory_artifact_store::{DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, InMemoryArtifactStore};
 pub use new_artifact::NewArtifact;
+
+/// Explicit sentinel for temporal metadata that cannot be recovered from legacy artifacts.
+pub const TEMPORAL_UNKNOWN_SENTINEL: &str = "unknown";
