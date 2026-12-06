@@ -251,6 +251,13 @@ impl ArtifactStore for InMemoryArtifactStore {
     async fn describe_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<ArtifactDescriptor, ArtifactError> {
         self.get_delegated(access, reference).await.map(|artifact| artifact.descriptor())
     }
+
+    async fn revoke(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<(), ArtifactError> {
+        let conversation_id = access.conversation_id.as_deref().ok_or(ArtifactError::InvalidScope)?;
+        self.delegations.write().map_err(|_| ArtifactError::StoreUnavailable)?
+            .remove(&(access.principal_id.clone(), conversation_id.to_owned(), reference.id));
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -448,6 +455,8 @@ mod tests {
         let next_run = ArtifactAccessContext { run_id: Some(Uuid::from_u128(21)), ..parent.clone() };
         assert!(store.get_delegated(&next_run, &descriptor.reference).await.is_ok());
         assert!(store.describe_delegated(&next_run, &descriptor.reference).await.is_ok());
+        store.revoke(&next_run, &descriptor.reference).await.unwrap();
+        assert_eq!(store.get_delegated(&next_run, &descriptor.reference).await, Err(ArtifactError::NotFound));
         let other_conversation = ArtifactAccessContext { conversation_id: Some("other".into()), ..next_run.clone() };
         assert_eq!(store.get_delegated(&other_conversation, &descriptor.reference).await, Err(ArtifactError::NotFound));
         let other_user = ArtifactAccessContext { principal_id: "user-2".into(), ..next_run };
