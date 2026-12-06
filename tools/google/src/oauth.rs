@@ -5,14 +5,26 @@
 //! consume them once on callback, and validate state before exchanging a code.
 //! This crate does not own application sessions or credential persistence.
 
+mod calendar_scope;
+mod google_oauth_config;
+mod google_oauth_error;
+mod google_token_set;
+mod google_user_info;
+mod pending_authorization;
+
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
     PkceCodeVerifier, RedirectUrl, RefreshToken, Scope, TokenResponse, TokenUrl,
     basic::BasicClient,
 };
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
 use url::Url;
+
+pub use calendar_scope::CalendarScope;
+pub use google_oauth_config::GoogleOAuthConfig;
+pub use google_oauth_error::GoogleOAuthError;
+pub use google_token_set::GoogleTokenSet;
+pub use google_user_info::GoogleUserInfo;
+pub use pending_authorization::PendingAuthorization;
 
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -20,51 +32,6 @@ const CALENDAR_LIST_READONLY: &str =
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const CALENDAR_EVENTS_READONLY: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 const CALENDAR_EVENTS: &str = "https://www.googleapis.com/auth/calendar.events";
-
-/// Credentials and callback configuration for one Google OAuth application.
-#[derive(Clone)]
-pub struct GoogleOAuthConfig {
-    pub client_id: String,
-    pub client_secret: String,
-    pub redirect_uri: String,
-}
-
-/// Minimum EME permission requested from Google.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CalendarScope {
-    ReadOnly,
-    ReadWrite,
-}
-
-/// Values that the server must persist for a pending authorization attempt.
-///
-/// Treat `state` and `pkce_verifier` as secrets. Never log or send them to
-/// the browser except for the authorization URL containing the state value.
-pub struct PendingAuthorization {
-    pub authorization_url: Url,
-    pub state: String,
-    pub pkce_verifier: String,
-}
-
-/// Token material returned by Google's token endpoint.
-///
-/// Refresh tokens are only returned when Google issues one; callers must keep
-/// an existing refresh token when reauthorization omits a replacement.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct GoogleTokenSet {
-    pub access_token: String,
-    pub refresh_token: Option<String>,
-    pub expires_in_seconds: Option<u64>,
-    pub scopes: Vec<String>,
-}
-
-#[derive(Debug, Error)]
-pub enum GoogleOAuthError {
-    #[error("invalid Google OAuth configuration: {0}")]
-    Configuration(String),
-    #[error("Google OAuth request failed: {0}")]
-    Request(String),
-}
 
 fn client_id(config: &GoogleOAuthConfig) -> ClientId {
     ClientId::new(config.client_id.clone())
@@ -181,14 +148,6 @@ fn token_set<T: TokenResponse>(token: &T) -> GoogleTokenSet {
             .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect())
             .unwrap_or_default(),
     }
-}
-
-/// Verified account identity returned by Google's OpenID Connect user-info endpoint.
-#[derive(Debug, Clone, Deserialize)]
-pub struct GoogleUserInfo {
-    pub sub: String,
-    pub email: String,
-    pub email_verified: bool,
 }
 
 /// Resolve the Google account associated with an access token.
