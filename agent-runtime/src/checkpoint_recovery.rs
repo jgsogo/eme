@@ -1,5 +1,17 @@
 //! Validation and conservative recovery planning for runtime checkpoints.
 
+mod checkpoint_recovery;
+mod checkpoint_recovery_error;
+mod payload;
+mod pending_tool_call;
+mod recovered_execution;
+
+pub use checkpoint_recovery::CheckpointRecovery;
+pub use checkpoint_recovery_error::CheckpointRecoveryError;
+pub use pending_tool_call::PendingToolCall;
+pub use recovered_execution::RecoveredExecution;
+use payload::Payload;
+
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
@@ -7,52 +19,6 @@ use uuid::Uuid;
 
 pub const RUNTIME_CHECKPOINT_SCHEMA_VERSION: u32 = 1;
 pub const AFTER_TOOL_RESULT_BOUNDARY: &str = "after_tool_result";
-
-#[derive(Debug, Clone)]
-pub struct RecoveredExecution {
-    pub run_id: Uuid,
-    pub checkpoint_revision: u64,
-    pub iteration: usize,
-    pub messages: Vec<crate::Message>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingToolCall {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone)]
-pub enum CheckpointRecovery {
-    Resume(RecoveredExecution),
-    RequiresIntervention {
-        run_id: Uuid,
-        checkpoint_revision: u64,
-        pending_tool_calls: Vec<PendingToolCall>,
-    },
-}
-
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum CheckpointRecoveryError {
-    #[error("checkpoint revision must be greater than zero")]
-    InvalidRevision,
-    #[error("unsupported runtime checkpoint schema version {0}")]
-    UnsupportedSchemaVersion(u32),
-    #[error("unsupported runtime checkpoint boundary: {0}")]
-    UnsupportedBoundary(String),
-    #[error("invalid checkpoint payload: {0}")]
-    InvalidPayload(String),
-    #[error("checkpoint iteration must be greater than zero")]
-    InvalidIteration,
-    #[error("checkpoint contains duplicate tool call id: {0}")]
-    DuplicateToolCall(String),
-    #[error("checkpoint contains a tool result without a matching call: {0}")]
-    UnknownToolResult(String),
-    #[error("checkpoint contains multiple results for tool call: {0}")]
-    DuplicateToolResult(String),
-    #[error("tool result name does not match its call for id: {0}")]
-    ToolNameMismatch(String),
-}
 
 /// Validates a stored snapshot and determines whether it is safe to resume.
 ///
@@ -74,12 +40,6 @@ pub fn inspect_checkpoint(
         return Err(CheckpointRecoveryError::UnsupportedBoundary(
             checkpoint.boundary.clone(),
         ));
-    }
-
-    #[derive(Deserialize)]
-    struct Payload {
-        messages: Vec<crate::Message>,
-        iteration: usize,
     }
 
     let payload: Payload = serde_json::from_value(checkpoint.payload.clone())
