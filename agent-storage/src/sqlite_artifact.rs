@@ -809,6 +809,16 @@ impl ArtifactStore for SqliteArtifactStore {
         }
         serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
     }
+
+    async fn revoke(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<(), ArtifactError> {
+        let conversation_id = access.conversation_id.as_deref().ok_or(ArtifactError::InvalidScope)?;
+        let connection = self.connection.lock().await;
+        connection.execute(
+            "DELETE FROM artifact_delegations WHERE owner_id = ?1 AND recipient_conversation_id = ?2 AND artifact_id = ?3",
+            params![access.principal_id, conversation_id, reference.id.to_string()],
+        ).map_err(|_| ArtifactError::StoreUnavailable)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
