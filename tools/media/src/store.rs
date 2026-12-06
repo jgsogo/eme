@@ -1,4 +1,14 @@
 //! SQLite persistence for media profiles, preferences, catalogue and viewing activity.
+
+mod media_external_connection_link;
+mod media_store;
+mod media_store_error;
+mod pending_trakt_link;
+
+pub use media_external_connection_link::MediaExternalConnectionLink;
+pub use media_store::MediaStore;
+pub use media_store_error::MediaStoreError;
+pub use pending_trakt_link::PendingTraktLink;
 use std::{path::Path, sync::Arc};
 
 use agent_storage::{ExternalConnectionId, FamilyId, UserId};
@@ -13,15 +23,6 @@ use crate::{
     MediaRating, MediaWatchEvent, MediaWatchlistItem, ProfilePreferences, ProviderSyncState,
     StreamingOffer,
 };
-
-/// SQLite-backed persistence for media data.
-///
-/// Family membership remains owned by `agent-storage`; this store only scopes
-/// media records by the authoritative family ID supplied by the application.
-#[derive(Clone)]
-pub struct MediaStore {
-    connection: Arc<Mutex<Connection>>,
-}
 
 impl MediaStore {
     /// Open or create a media database at `path`.
@@ -860,29 +861,6 @@ impl MediaStore {
     }
 }
 
-/// Pending profile association carried through a provider OAuth callback.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingTraktLink {
-    pub owner_id: UserId,
-    #[serde(default)]
-    pub family_id: Option<FamilyId>,
-    pub profile_id: MediaProfileId,
-}
-
-/// Link from a media profile to a credential stored by agent-storage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MediaExternalConnectionLink {
-    pub owner_id: UserId,
-    #[serde(default)]
-    pub family_id: Option<FamilyId>,
-    pub profile_id: MediaProfileId,
-    pub provider: String,
-    pub external_connection_id: ExternalConnectionId,
-    pub provider_subject: String,
-    pub display_name: Option<String>,
-    pub linked_at: DateTime<Utc>,
-}
-
 fn hash_state(state: &str) -> String {
     Sha256::digest(state.as_bytes())
         .iter()
@@ -900,25 +878,6 @@ fn decode<T: serde::de::DeserializeOwned>(value: &str) -> Result<T, MediaStoreEr
 
 fn storage(error: rusqlite::Error) -> MediaStoreError {
     MediaStoreError::Storage(error.to_string())
-}
-
-/// Failures returned by the media SQLite store.
-#[derive(Debug, thiserror::Error)]
-pub enum MediaStoreError {
-    #[error("media record was not found")]
-    NotFound,
-    #[error("media profile cannot be moved to a different family")]
-    ProfileFamilyMismatch,
-    #[error("invalid media data: {0}")]
-    Invalid(String),
-    #[error("media storage failed: {0}")]
-    Storage(String),
-    #[error("media serialization failed: {0}")]
-    Serialization(String),
-    #[error("pending provider authorization was not found or was already consumed")]
-    PendingNotFound,
-    #[error("pending provider authorization has expired")]
-    PendingExpired,
 }
 
 #[cfg(test)]
