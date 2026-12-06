@@ -13,7 +13,6 @@ use actix_web::{
 use agent_storage::{FileUserIdentityStore, IdentityStoreError, UserIdentityStore};
 use serde::Deserialize;
 
-
 fn current_user(
     request: &HttpRequest,
     auth: &crate::auth::TelegramAuth,

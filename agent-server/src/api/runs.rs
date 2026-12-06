@@ -92,7 +92,6 @@ fn status_name(status: RunStatus) -> &'static str {
     }
 }
 
-
 #[get("")]
 async fn list_runs(
     request: HttpRequest,

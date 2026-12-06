@@ -21,8 +21,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tasks_tool::{NewTask, TaskError, TaskRegistry};
 use uuid::Uuid;
 
-
-
 fn default_enabled() -> bool {
     true
 }

@@ -2,7 +2,6 @@
 
 mod family_query;
 
-use family_query::FamilyQuery;
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, put,
     web::{self, Data, Json, Path, Query},
@@ -10,9 +9,11 @@ use actix_web::{
 use agent_service::FamilyService;
 use agent_storage::{FileUserIdentityStore, UserId};
 use chrono::NaiveDate;
+use family_query::FamilyQuery;
 use meal_planner::{MealPlannerError, MealPlannerStore, SchoolMenuDraft};
 use serde::Deserialize;
 use std::sync::Arc;
+
 fn error_response(e: MealPlannerError) -> HttpResponse {
     match e {
         MealPlannerError::NotFound => HttpResponse::NotFound().finish(),
