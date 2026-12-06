@@ -225,10 +225,6 @@ pub fn register_media_tools(
 }
 
 
-struct MediaTool {
-    services: MediaToolServices,
-    action: MediaAction,
-}
 
 #[async_trait]
 impl Tool for MediaTool {
