@@ -14,9 +14,9 @@ pub use usage_dimensions::UsageDimensions;
 pub use usage_record::UsageRecord;
 pub use usage_record_error::UsageRecordError;
 
-use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use thiserror::Error;
 use uuid::Uuid;
 

@@ -8,9 +8,9 @@ pub use currency_cost_summary::CurrencyCostSummary;
 pub use dimension_usage_summary::DimensionUsageSummary;
 pub use usage_summary::UsageSummary;
 
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
 use crate::{CostEstimate, CostOrigin, CostStatus, ModelPricing, UsageRecord, calculate_cost};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Aggregates records additively. Each invocation ID is expected to be unique;
 /// retries and fallback attempts are separate records and therefore counted.
