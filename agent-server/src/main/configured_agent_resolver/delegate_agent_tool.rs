@@ -1,6 +1,7 @@
 //! DelegateAgentTool type.
 
 use super::*;
+use std::sync::Weak;
 
 /// Executes a child agent in an isolated conversation using its own tool grants.
 pub(super) struct DelegateAgentTool {

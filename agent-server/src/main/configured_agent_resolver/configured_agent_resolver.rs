@@ -1,6 +1,7 @@
 //! ConfiguredAgentResolver type.
 
 use super::*;
+use notes_tools::NotesStore;
 
 /// Resolves configured agent names into concrete runtime instances.
 pub(super) struct ConfiguredAgentResolver {

@@ -1,14 +1,17 @@
 //! Loads configured providers, tools, and agents into runtime instances.
 
-mod configured_agent_resolver;
+#[path = "configured_agent_resolver/configured_agent_resolver.rs"]
+mod resolver_definition;
+#[path = "configured_agent_resolver/delegate_agent_tool.rs"]
 mod delegate_agent_tool;
+#[path = "configured_agent_resolver/registry_model_router.rs"]
 mod registry_model_router;
 
-pub(super) use configured_agent_resolver::ConfiguredAgentResolver;
+pub(super) use resolver_definition::ConfiguredAgentResolver;
 use delegate_agent_tool::DelegateAgentTool;
 use registry_model_router::RegistryModelRouter;
 
-use std::{sync::{Arc, Weak}, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use agent_artifacts::ArtifactStore;
 use agent_models::{
@@ -31,7 +34,6 @@ use uuid::Uuid;
 use google_tool::GoogleCalendarRuntimeConfig;
 use meal_planner::MealPlannerStore;
 use media_tools::MediaToolServices;
-use notes_tools::NotesStore;
 use tasks_tool::TaskRegistry;
 use telegram_tool::TelegramGateway;
 
