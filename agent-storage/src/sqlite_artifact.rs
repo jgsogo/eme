@@ -821,7 +821,8 @@ impl ArtifactStore for SqliteArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        let descriptor = artifact.descriptor();
+        let mut descriptor = artifact.descriptor();
+        descriptor.expires_at = None;
         // An active recipient-conversation grant retains the source artifact
         // beyond its run-scoped TTL. The grant is removed with that conversation.
         let grant_expires_at: Option<String> = None;
@@ -917,7 +918,10 @@ impl ArtifactStore for SqliteArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
+        let mut descriptor: ArtifactDescriptor =
+            serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)?;
+        descriptor.expires_at = None;
+        Ok(descriptor)
     }
 
     async fn revoke(
