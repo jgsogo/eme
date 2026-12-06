@@ -105,13 +105,10 @@ Cross-principal sharing would require a separate product-level consent and ident
 
 ## Tests
 
-The in-memory and SQLite store tests cover the grant contract, including:
+The storage tests cover the grant contract across the two implementations:
 
-- resolving and describing a child run-scoped artifact from a later parent run in the granted conversation;
-- denying access from a different conversation or authenticated principal;
-- revoking a grant;
-- invalidating delegated access when the recipient conversation is deleted;
-- including delegated artifacts in authorized conversation discovery.
+- The in-memory store tests cover resolving and describing a child run-scoped artifact from a later parent run, isolation by recipient conversation and principal, and explicit revocation.
+- The SQLite store tests cover resolving and describing a child run-scoped artifact from a later parent run, denial from another conversation, invalidation when the recipient conversation is deleted, and inclusion of delegated artifacts in authorized conversation discovery.
 
 These are storage-level authorization and lifecycle tests. They do not replace end-to-end tests of the complete configured-agent workflow.
 
