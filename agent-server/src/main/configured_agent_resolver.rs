@@ -1,5 +1,13 @@
 //! Loads configured providers, tools, and agents into runtime instances.
 
+mod configured_agent_resolver;
+mod delegate_agent_tool;
+mod registry_model_router;
+
+pub(super) use configured_agent_resolver::ConfiguredAgentResolver;
+use delegate_agent_tool::DelegateAgentTool;
+use registry_model_router::RegistryModelRouter;
+
 use std::{sync::{Arc, Weak}, time::Duration};
 
 use agent_artifacts::ArtifactStore;
@@ -28,16 +36,6 @@ use tasks_tool::TaskRegistry;
 use telegram_tool::TelegramGateway;
 
 use super::console_event_sink::ConsoleEventSink;
-
-/// Resolves configured agent names into concrete runtime instances.
-pub(super) struct ConfiguredAgentResolver {
-    pub(super) agents: Arc<AgentRegistry>,
-    models: Arc<ModelRegistry>,
-    tools: Arc<ToolRegistry>,
-    pub(super) notes: NotesStore,
-    pub(super) books: BookStore,
-    pub(super) artifact_store: Arc<SqliteArtifactStore>,
-}
 
 impl ConfiguredAgentResolver {
     pub(super) fn provider_catalog(&self) -> Arc<ModelRegistry> {
@@ -180,14 +178,6 @@ impl AgentRuntimeResolver for ConfiguredAgentResolver {
     }
 }
 
-
-/// Executes a child agent in an isolated conversation using its own tool grants.
-struct DelegateAgentTool {
-    agents: Arc<AgentRegistry>,
-    models: Arc<ModelRegistry>,
-    tools: Weak<ToolRegistry>,
-}
-
 #[async_trait]
 impl Tool for DelegateAgentTool {
     fn timeout(&self) -> Option<Duration> {
@@ -316,10 +306,6 @@ impl Tool for DelegateAgentTool {
             "iterations": result.iterations
         }).to_string())
     }
-}
-
-struct RegistryModelRouter {
-    registry: Arc<ModelRegistry>,
 }
 
 impl RegistryModelRouter {
