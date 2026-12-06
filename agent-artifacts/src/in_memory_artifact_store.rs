@@ -261,7 +261,8 @@ impl ArtifactStore for InMemoryArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        let descriptor = artifact.descriptor();
+        let mut descriptor = artifact.descriptor();
+        descriptor.expires_at = None;
         // A grant retains the source artifact for the recipient conversation's
         // lifetime, even after the source run's ordinary TTL elapses.
         let expires_at = None;
@@ -323,9 +324,10 @@ impl ArtifactStore for InMemoryArtifactStore {
         access: &ArtifactAccessContext,
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError> {
-        self.get_delegated(access, reference)
-            .await
-            .map(|artifact| artifact.descriptor())
+        let artifact = self.get_delegated(access, reference).await?;
+        let mut descriptor = artifact.descriptor();
+        descriptor.expires_at = None;
+        Ok(descriptor)
     }
 
     async fn revoke(
