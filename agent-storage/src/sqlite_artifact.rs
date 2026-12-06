@@ -115,14 +115,19 @@ impl SqliteArtifactStore {
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         let now_text = now.to_rfc3339();
         transaction.execute(
-            "DELETE FROM artifact_delegations
-             WHERE (expires_at IS NOT NULL AND expires_at <= ?1)
-                OR artifact_id IN (SELECT id FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?1)",
+            "DELETE FROM artifact_delegations WHERE expires_at IS NOT NULL AND expires_at <= ?1",
             [&now_text],
         ).map_err(|_| ArtifactError::StoreUnavailable)?;
         let deleted = transaction
             .execute(
-                "DELETE FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?1",
+                "DELETE FROM artifacts
+                 WHERE expires_at IS NOT NULL AND expires_at <= ?1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM artifact_delegations g
+                       WHERE g.owner_id = artifacts.owner_id
+                         AND g.artifact_id = artifacts.id
+                         AND (g.expires_at IS NULL OR g.expires_at > ?1)
+                   )",
                 [&now_text],
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -817,11 +822,14 @@ impl ArtifactStore for SqliteArtifactStore {
             return Err(ArtifactError::Expired);
         }
         let descriptor = artifact.descriptor();
+        // An active recipient-conversation grant retains the source artifact
+        // beyond its run-scoped TTL. The grant is removed with that conversation.
+        let grant_expires_at: Option<String> = None;
         connection.execute(
             "INSERT INTO artifact_delegations (owner_id, artifact_id, recipient_conversation_id, created_at, expires_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(owner_id, artifact_id, recipient_conversation_id) DO UPDATE SET expires_at = excluded.expires_at",
-            params![access.principal_id, reference.id.to_string(), conversation_id, Utc::now().to_rfc3339(), expires_at],
+            params![access.principal_id, reference.id.to_string(), conversation_id, Utc::now().to_rfc3339(), grant_expires_at],
         ).map_err(|_| ArtifactError::StoreUnavailable)?;
         tracing::info!(audit_event = "artifact_delegated", artifact_id = %reference.id, recipient_conversation_id = %conversation_id, "artifact read access delegated to conversation");
         Ok(descriptor)
@@ -844,14 +852,14 @@ impl ArtifactStore for SqliteArtifactStore {
             params![access.principal_id, conversation_id, reference.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional().map_err(|_| ArtifactError::StoreUnavailable)?;
-        let (json, artifact_expiry, grant_expiry) = row.ok_or(ArtifactError::NotFound)?;
-        for expiry in [artifact_expiry.as_deref(), grant_expiry.as_deref()]
-            .into_iter()
-            .flatten()
+        let (json, _artifact_expiry, grant_expiry) = row.ok_or(ArtifactError::NotFound)?;
+        if grant_expiry
+            .as_deref()
+            .map(parse_expiry)
+            .transpose()?
+            .is_some_and(|expiry| expiry <= Utc::now())
         {
-            if parse_expiry(expiry)? <= Utc::now() {
-                return Err(ArtifactError::Expired);
-            }
+            return Err(ArtifactError::Expired);
         }
         let artifact: Artifact =
             serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -886,7 +894,7 @@ impl ArtifactStore for SqliteArtifactStore {
             schema_version,
             revision,
             descriptor_json,
-            artifact_expiry,
+            _artifact_expiry,
             grant_expiry,
         ) = row.ok_or(ArtifactError::NotFound)?;
         if owner != access.principal_id {
@@ -901,13 +909,13 @@ impl ArtifactStore for SqliteArtifactStore {
         if reference.revision != revision as u64 {
             return Err(ArtifactError::RevisionMismatch);
         }
-        for expiry in [artifact_expiry.as_deref(), grant_expiry.as_deref()]
-            .into_iter()
-            .flatten()
+        if grant_expiry
+            .as_deref()
+            .map(parse_expiry)
+            .transpose()?
+            .is_some_and(|expiry| expiry <= Utc::now())
         {
-            if parse_expiry(expiry)? <= Utc::now() {
-                return Err(ArtifactError::Expired);
-            }
+            return Err(ArtifactError::Expired);
         }
         serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
     }
