@@ -268,6 +268,8 @@ impl SqliteArtifactStore {
             .execute_batch(include_str!("../migrations/0013_artifact_expiration.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
         migrate_temporal_datetime_artifacts(&mut connection)?;
+        connection.execute_batch(include_str!("../migrations/0016_artifact_delegations.sql"))
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
