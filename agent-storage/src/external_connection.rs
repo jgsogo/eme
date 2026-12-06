@@ -11,6 +11,9 @@ mod new_external_authorization;
 mod new_external_connection;
 mod sqlite_external_connection_store;
 
+use crate::UserId;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 pub use consumed_external_authorization::ConsumedExternalAuthorization;
 pub use credential_cipher::CredentialCipher;
 pub use external_connection::ExternalConnection;
@@ -20,10 +23,6 @@ pub use external_connection_storage_error::ExternalConnectionStorageError;
 pub use external_connection_store::ExternalConnectionStore;
 pub use new_external_authorization::NewExternalAuthorization;
 pub use new_external_connection::NewExternalConnection;
-pub use sqlite_external_connection_store::SqliteExternalConnectionStore;
-use crate::UserId;
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
@@ -31,6 +30,7 @@ use ring::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+pub use sqlite_external_connection_store::SqliteExternalConnectionStore;
 use std::{path::Path, str::FromStr, sync::Arc};
 use thiserror::Error;
 use tokio::sync::Mutex;
