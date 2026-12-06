@@ -8,7 +8,7 @@ A Rust-based platform for building and running AI agents, with a focus on reliab
 
 The goal is to build more than an application that calls an LLM: a foundation for agents that can interact with external systems through controlled capabilities, execute multi-step workflows, and eventually recover from failures and resume work.
 
-**Status:** Early development. The core agent runtime and model integrations are functional; the platform and its operational capabilities are evolving.
+**Status:** The core runtime, bounded run orchestration, SQLite-backed execution history, checkpoints, HTTP API (including SSE event streaming), scheduled tasks, authenticated web console, and several domain integrations are implemented. Safe checkpoint-based resume is available explicitly, but interrupted runs are not automatically recovered at startup. Tool-side-effect idempotency, human approvals, stronger isolation and policy composition, standardized telemetry export, and broader operational hardening remain areas of work.
 
 ## Goals
 
@@ -19,7 +19,7 @@ The project explores the engineering foundations required to run useful and trus
 - **Deterministic security:** Keep authorization and execution decisions outside the model. The model can request an action, but the runtime decides whether it is allowed.
 - **Tool execution:** Expose external capabilities through typed tool definitions and JSON Schema validation.
 - **Observability:** Record execution events to understand what an agent did, when it did it, and why.
-- **Durability:** Evolve towards persistent execution, checkpoints, retries, and recovery after interruptions.
+- **Durability:** Persist run history, messages, events, usage and versioned checkpoints; provide explicit safe resume. Automatic startup recovery and safe reconciliation of external side effects remain future work.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ The platform is organized around a separation of responsibilities:
 
 ### Main components
 
-The workspace separates provider integration, individual agent execution, and tool integrations into dedicated crates. Service-level orchestration and transport are being introduced in separate crates. Each crate's README describes its purpose, responsibilities, boundaries, and non-goals.
+The workspace separates provider integration, individual agent execution, service-level orchestration, persistence, HTTP transport, and tool integrations into dedicated crates. Each crate's README describes its current responsibilities, boundaries, and non-goals.
 
 #### `agent-models`
 
@@ -115,19 +115,19 @@ Alexa-specific authentication, service interaction, and reusable device-resoluti
 
 ## Planned service architecture
 
-The following crates establish the structure for running the platform as a long-lived service. Their documentation describes intended responsibilities; these crates are scaffolding and do not implement these capabilities yet.
+These crates provide the running service architecture. The capabilities below describe the current implementation; limitations are called out explicitly.
 
 #### `agent-service`
 
-The orchestration layer will manage multiple independent agent runs. It will provide run submission and lifecycle management, bounded scheduling, worker coordination, cancellation, execution supervision, and run-event routing. It will use `agent-runtime` to execute individual runs and will remain independent of HTTP transport and concrete storage backends.
+The orchestration layer manages independent agent runs through a bounded queue and worker pool. It provides submission, lifecycle tracking, cancellation, execution supervision, event routing, durable run history through `ExecutionStore`, and explicit checkpoint-based resume. It does not automatically scan and resume interrupted runs on server startup.
 
 #### `agent-storage`
 
-The persistence layer will define storage contracts for runs, conversation messages, and execution events. It will provide concrete storage adapters, beginning with SQLite, and the persistence primitives needed for later recovery, checkpointing, and resumption.
+The persistence layer defines storage contracts and in-memory/SQLite implementations. `SqliteExecutionStore` persists run records, ordered events, messages, usage, task-run associations and checkpoints. Other SQLite stores cover conversations, artifacts, families, external connections and related platform data.
 
 #### `agent-server`
 
-The executable service will compose the platform components and expose them to external clients. It will own application startup and shutdown, the HTTP API for submitting and managing runs, and client-facing event streaming. Run orchestration will belong to `agent-service`, while persistence will belong to `agent-storage`.
+The executable service composes platform components, initializes storage and integrations, starts the task scheduler, and exposes authenticated HTTP APIs and the web console. Run routes support submission, inspection, cancellation, event history and SSE streaming. Run orchestration belongs to `agent-service`; persistence belongs to `agent-storage`.
 
 ## Current capabilities
 
@@ -301,7 +301,7 @@ Provider-specific details belong in the model integration layer. The runtime ope
 
 Agent execution is a sequence of meaningful events, not a single opaque model invocation.
 
-Events provide the foundation for debugging, auditing, monitoring, and eventually durable execution.
+Events support debugging, inspection and monitoring; run/event history is persisted by the service through `agent-storage`.
 
 ## Development
 
