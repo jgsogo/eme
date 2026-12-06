@@ -3,6 +3,8 @@
 use crate::{ExternalConnectionId, FamilyId, UserId};
 use serde::{Deserialize, Serialize};
 
+use super::{CalendarAccessMode, CalendarFamilyAccess, ConnectedCalendarId};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectedCalendar {
     pub id: ConnectedCalendarId,
