@@ -24,14 +24,19 @@ impl ArtifactAccess {
 
     pub async fn get(&self, reference: &ArtifactRef) -> Result<Artifact, ArtifactError> {
         match self.store.get(&self.context, reference).await {
-            Err(ArtifactError::InvalidScope) => self.store.get_delegated(&self.context, reference).await,
+            Err(ArtifactError::InvalidScope) => {
+                self.store.get_delegated(&self.context, reference).await
+            }
             result => result,
         }
     }
 
     /// Grant a child-produced artifact to this access context's conversation.
     /// This capability is used by trusted delegation code, never by model input.
-    pub async fn grant(&self, reference: &ArtifactRef) -> Result<ArtifactDescriptor, ArtifactError> {
+    pub async fn grant(
+        &self,
+        reference: &ArtifactRef,
+    ) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.grant(&self.context, reference).await
     }
 
@@ -59,7 +64,11 @@ impl ArtifactAccess {
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError> {
         match self.store.describe(&self.context, reference).await {
-            Err(ArtifactError::InvalidScope) => self.store.describe_delegated(&self.context, reference).await,
+            Err(ArtifactError::InvalidScope) => {
+                self.store
+                    .describe_delegated(&self.context, reference)
+                    .await
+            }
             result => result,
         }
     }

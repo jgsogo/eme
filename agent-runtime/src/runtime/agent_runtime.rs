@@ -42,22 +42,41 @@ async fn artifact_context(access: Option<&ArtifactAccess>, messages: &[Message])
             continue;
         };
         let mut references = Vec::new();
-        if let Some(reference) = value.get("artifact").and_then(|artifact| artifact.get("reference")) {
+        if let Some(reference) = value
+            .get("artifact")
+            .and_then(|artifact| artifact.get("reference"))
+        {
             references.push(reference.clone());
         }
         if let Some(delegated) = value.get("artifacts").and_then(serde_json::Value::as_array) {
-            references.extend(delegated.iter().filter_map(|artifact| artifact.get("reference").cloned()));
+            references.extend(
+                delegated
+                    .iter()
+                    .filter_map(|artifact| artifact.get("reference").cloned()),
+            );
         }
         for reference_value in references {
-            let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value) else { continue; };
-            if !seen.insert(reference.id) { continue; }
+            let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value) else {
+                continue;
+            };
+            if !seen.insert(reference.id) {
+                continue;
+            }
             if let Ok(mut descriptor) = access.describe(&reference).await {
-                descriptor.description = descriptor.description.chars().take(MAX_ARTIFACT_DESCRIPTION_CHARS).collect();
+                descriptor.description = descriptor
+                    .description
+                    .chars()
+                    .take(MAX_ARTIFACT_DESCRIPTION_CHARS)
+                    .collect();
                 descriptors.push(descriptor);
-                if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS { break; }
+                if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS {
+                    break;
+                }
             }
         }
-        if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS { break; }
+        if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS {
+            break;
+        }
     }
 
     if descriptors.is_empty() {
