@@ -990,13 +990,18 @@ mod tests {
         let descriptor = store.create(&child, source).await.unwrap();
         let parent = access();
         store.grant(&parent, &descriptor.reference).await.unwrap();
-        store.connection.lock().await.execute(
-            "UPDATE artifacts SET expires_at = ?1 WHERE id = ?2",
-            params![
-                (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
-                descriptor.reference.id.to_string()
-            ],
-        ).unwrap();
+        store
+            .connection
+            .lock()
+            .await
+            .execute(
+                "UPDATE artifacts SET expires_at = ?1 WHERE id = ?2",
+                params![
+                    (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
+                    descriptor.reference.id.to_string()
+                ],
+            )
+            .unwrap();
         let next_run = ArtifactAccessContext {
             run_id: Some(Uuid::from_u128(99)),
             ..parent.clone()
