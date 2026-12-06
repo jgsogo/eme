@@ -550,6 +550,11 @@ mod tests {
             run_id: Some(Uuid::from_u128(20)),
         };
         store.grant(&parent, &descriptor.reference).await.unwrap();
+        {
+            let mut artifacts = store.artifacts.write().unwrap();
+            artifacts.get_mut(&descriptor.reference.id).unwrap().metadata.expires_at =
+                Some(Utc::now() - Duration::seconds(1));
+        }
         let next_run = ArtifactAccessContext {
             run_id: Some(Uuid::from_u128(21)),
             ..parent.clone()
