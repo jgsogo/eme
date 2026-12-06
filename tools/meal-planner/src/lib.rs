@@ -1,4 +1,12 @@
 //! Meal planning domain and persistence foundation for EME.
+//!
+//! This crate models household members, participation rules, weekly meal plans,
+//! recipes, school menus, and shopping lists. It provides the application layer,
+//! persistence contract, and agent-tool adapters for those capabilities.
+//!
+//! User-facing APIs and agent execution are composed by the host application;
+//! this crate owns meal-planning behavior and its persistence-facing types.
+
 mod application;
 mod config;
 mod domain;
