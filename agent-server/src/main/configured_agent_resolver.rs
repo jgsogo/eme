@@ -1,6 +1,17 @@
 //! Loads configured providers, tools, and agents into runtime instances.
 
-use std::{sync::{Arc, Weak}, time::Duration};
+#[path = "configured_agent_resolver/configured_agent_resolver.rs"]
+mod resolver_definition;
+#[path = "configured_agent_resolver/delegate_agent_tool.rs"]
+mod delegate_agent_tool;
+#[path = "configured_agent_resolver/registry_model_router.rs"]
+mod registry_model_router;
+
+pub(crate) use resolver_definition::ConfiguredAgentResolver;
+use delegate_agent_tool::DelegateAgentTool;
+use registry_model_router::RegistryModelRouter;
+
+use std::{sync::Arc, time::Duration};
 
 use agent_artifacts::ArtifactStore;
 use agent_models::{
@@ -23,21 +34,10 @@ use uuid::Uuid;
 use google_tool::GoogleCalendarRuntimeConfig;
 use meal_planner::MealPlannerStore;
 use media_tools::MediaToolServices;
-use notes_tools::NotesStore;
 use tasks_tool::TaskRegistry;
 use telegram_tool::TelegramGateway;
 
 use super::console_event_sink::ConsoleEventSink;
-
-/// Resolves configured agent names into concrete runtime instances.
-pub(super) struct ConfiguredAgentResolver {
-    pub(super) agents: Arc<AgentRegistry>,
-    models: Arc<ModelRegistry>,
-    tools: Arc<ToolRegistry>,
-    pub(super) notes: NotesStore,
-    pub(super) books: BookStore,
-    pub(super) artifact_store: Arc<SqliteArtifactStore>,
-}
 
 impl ConfiguredAgentResolver {
     pub(super) fn provider_catalog(&self) -> Arc<ModelRegistry> {
@@ -180,14 +180,6 @@ impl AgentRuntimeResolver for ConfiguredAgentResolver {
     }
 }
 
-
-/// Executes a child agent in an isolated conversation using its own tool grants.
-struct DelegateAgentTool {
-    agents: Arc<AgentRegistry>,
-    models: Arc<ModelRegistry>,
-    tools: Weak<ToolRegistry>,
-}
-
 #[async_trait]
 impl Tool for DelegateAgentTool {
     fn timeout(&self) -> Option<Duration> {
@@ -316,10 +308,6 @@ impl Tool for DelegateAgentTool {
             "iterations": result.iterations
         }).to_string())
     }
-}
-
-struct RegistryModelRouter {
-    registry: Arc<ModelRegistry>,
 }
 
 impl RegistryModelRouter {

@@ -1,5 +1,15 @@
 //! HTTP endpoints and request handling for conversation lifecycle operations.
 
+mod artifact_discovery_cursor;
+mod artifact_discovery_page_response;
+mod artifact_discovery_query_params;
+mod conversation_detail;
+
+use artifact_discovery_cursor::ArtifactDiscoveryCursor;
+use artifact_discovery_page_response::ArtifactDiscoveryPageResponse;
+use artifact_discovery_query_params::ArtifactDiscoveryQueryParams;
+use conversation_detail::ConversationDetail;
+
 mod continue_conversation_request;
 mod conversation_summary;
 mod create_conversation_request;
@@ -74,13 +84,6 @@ impl From<Conversation> for ConversationSummary {
             history_tokens_estimate: estimate_history_tokens(&conversation.messages),
         }
     }
-}
-
-#[derive(serde::Serialize)]
-struct ConversationDetail {
-    #[serde(flatten)]
-    conversation: Conversation,
-    history_tokens_estimate: usize,
 }
 
 fn estimate_history_tokens(messages: &[agent_runtime::Message]) -> usize {
@@ -438,33 +441,6 @@ async fn list_conversation_artifacts(
             HttpResponse::InternalServerError().finish()
         }
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct ArtifactDiscoveryQueryParams {
-    limit: Option<usize>,
-    cursor: Option<String>,
-    #[serde(rename = "type")]
-    type_id: Option<String>,
-    created_after: Option<String>,
-    created_before: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ArtifactDiscoveryCursor {
-    version: u8,
-    principal_fingerprint: String,
-    conversation_id: String,
-    type_id: Option<String>,
-    created_after: Option<DateTime<Utc>>,
-    created_before: Option<DateTime<Utc>>,
-    position: ArtifactPagePosition,
-}
-
-#[derive(Serialize)]
-struct ArtifactDiscoveryPageResponse {
-    artifacts: Vec<ArtifactDescriptor>,
-    next_cursor: Option<String>,
 }
 
 fn parse_artifact_time(

@@ -1,4 +1,8 @@
 //! Authenticated HTTP API for the household recipe catalogue.
+
+mod search_query;
+mod shopping_range_query;
+
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path, Query},
@@ -10,14 +14,10 @@ use meal_planner::{
     MealPlannerApplication, MealPlannerError, MealPlannerStore, NewShoppingListItem, RecipeDraft,
     ShoppingListItemUpdate, WeeklyPlanDraft,
 };
+use search_query::SearchQuery;
 use serde::Deserialize;
+use shopping_range_query::ShoppingRangeQuery;
 use std::{str::FromStr, sync::Arc};
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    q: Option<String>,
-    family_id: Option<String>,
-}
 
 fn error_response(error: MealPlannerError) -> HttpResponse {
     match error {
@@ -693,12 +693,6 @@ async fn remove_shopping_list_item(
         Ok(v) => HttpResponse::Ok().json(v),
         Err(e) => error_response(e),
     }
-}
-#[derive(Deserialize)]
-struct ShoppingRangeQuery {
-    family_id: Option<String>,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
 }
 
 pub fn meal_planner_api() -> Scope {

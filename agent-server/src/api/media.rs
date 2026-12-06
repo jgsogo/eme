@@ -1,6 +1,18 @@
 //! Authenticated Trakt account-linking and synchronization endpoints.
+
+mod media_api_state;
+mod trakt_callback_query;
+mod trakt_link_request;
+mod trakt_profile_request;
+mod trakt_sync_query;
+
+pub use media_api_state::MediaApiState;
 use std::collections::HashSet;
 use std::{str::FromStr, sync::Arc};
+use trakt_callback_query::TraktCallbackQuery;
+use trakt_link_request::TraktLinkRequest;
+use trakt_profile_request::TraktProfileRequest;
+use trakt_sync_query::TraktSyncQuery;
 
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post,
@@ -14,38 +26,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::auth::TelegramAuth;
-
-/// Runtime state shared by media integration routes.
-#[derive(Clone, Default)]
-pub struct MediaApiState {
-    pub media: Option<MediaStore>,
-    pub families: Option<Arc<dyn FamilyStore>>,
-    pub trakt_oauth: Option<Arc<TraktOAuthService>>,
-    pub trakt_sync: Option<TraktSyncService>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TraktLinkRequest {
-    pub family_id: Option<String>,
-    pub profile_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TraktCallbackQuery {
-    pub state: String,
-    pub code: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TraktProfileRequest {
-    pub family_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TraktSyncQuery {
-    pub family_id: Option<String>,
-}
 
 #[get("/trakt/profiles")]
 async fn list_trakt_profiles(

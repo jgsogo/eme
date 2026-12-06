@@ -1,5 +1,11 @@
 //! Authenticated CRUD endpoints and execution history for user-owned scheduled tasks.
 
+mod task_execution_query;
+mod task_request;
+
+use task_execution_query::TaskExecutionQuery;
+use task_request::TaskRequest;
+
 use super::types::RunEventResponse;
 use std::{str::FromStr, sync::Arc};
 
@@ -14,30 +20,6 @@ use serde::Deserialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tasks_tool::{NewTask, TaskError, TaskRegistry};
 use uuid::Uuid;
-
-#[derive(Deserialize)]
-struct TaskExecutionQuery {
-    limit: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct TaskRequest {
-    name: String,
-    #[serde(default)]
-    description: String,
-    agent: String,
-    prompt: String,
-    #[serde(default)]
-    schedule: Option<String>,
-    #[serde(default)]
-    at: Option<DateTime<FixedOffset>>,
-    #[serde(default)]
-    timezone: Option<String>,
-    #[serde(default)]
-    family_id: Option<FamilyId>,
-    #[serde(default = "default_enabled")]
-    enabled: bool,
-}
 
 fn default_enabled() -> bool {
     true

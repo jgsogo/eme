@@ -1,4 +1,7 @@
 //! HTTP API for manual school menu management.
+
+mod family_query;
+
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, put,
     web::{self, Data, Json, Path, Query},
@@ -6,9 +9,11 @@ use actix_web::{
 use agent_service::FamilyService;
 use agent_storage::{FileUserIdentityStore, UserId};
 use chrono::NaiveDate;
+use family_query::FamilyQuery;
 use meal_planner::{MealPlannerError, MealPlannerStore, SchoolMenuDraft};
 use serde::Deserialize;
 use std::sync::Arc;
+
 fn error_response(e: MealPlannerError) -> HttpResponse {
     match e {
         MealPlannerError::NotFound => HttpResponse::NotFound().finish(),
@@ -16,12 +21,6 @@ fn error_response(e: MealPlannerError) -> HttpResponse {
         MealPlannerError::Conflict(m) => HttpResponse::Conflict().body(m),
         _ => HttpResponse::InternalServerError().finish(),
     }
-}
-#[derive(Deserialize)]
-struct FamilyQuery {
-    family_id: Option<String>,
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
 }
 async fn authorize_family(
     request: &HttpRequest,
