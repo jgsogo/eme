@@ -2,28 +2,44 @@
 
 ## Purpose
 
-The `agent-storage` crate will provide the persistence layer for the AI agent platform. It will define how execution data is stored and retrieved while keeping storage concerns separate from agent execution and service orchestration.
+`agent-storage` provides persistence contracts and concrete storage backends for the EME platform. It keeps persistence models and database access separate from agent execution, service orchestration and HTTP transport.
 
-The crate will establish storage contracts that allow `agent-service` to persist and inspect runs without depending directly on a particular database.
+## Execution history
 
-## Responsibilities
+The `ExecutionStore` contract combines storage interfaces for:
 
-The crate will implement:
+- Run records and lifecycle status.
+- Ordered run events.
+- Conversation messages associated with runs.
+- Usage records and model pricing data.
+- Scheduled-task run associations.
+- Versioned execution checkpoints.
 
-- **Run persistence:** storage and retrieval of run identity, input, status, timestamps, and final outcome.
-- **Message persistence:** durable storage of the conversation associated with each run, including model and tool messages.
-- **Event persistence:** ordered storage and retrieval of execution events for inspection, auditing, and event streaming.
-- **Storage abstractions:** interfaces for the service layer to use without depending on a concrete database.
-- **SQLite backend:** an initial local storage implementation suitable for development and single-instance deployments.
-- **Recovery support:** the persistence primitives needed by the service layer to identify interrupted runs and, as the execution model evolves, support checkpointing and resumption.
+`SqliteExecutionStore` implements these contracts using SQLite. The server currently opens it against the configured conversation database path. The store applies the execution-history, usage, task-run, one-shot ownership, pagination and checkpoint migrations.
+
+The service persists run snapshots and events as executions progress. Runtime checkpoints contain a schema version and a serialized execution payload. These primitives support explicit recovery inspection and safe resume, but they do not automatically restart work after a process crash and do not guarantee exactly-once external side effects.
+
+## Other persistence
+
+The crate also provides storage contracts and implementations for:
+
+- Conversations and their ordered message history (`SqliteConversationStore`), including idempotent import of legacy conversation files.
+- Artifacts (`SqliteArtifactStore`).
+- Families and invitations (`SqliteFamilyStore`).
+- External account connections and encrypted credentials.
+- Connected calendars and model-catalog overrides.
+- User identity storage, including file-backed and in-memory implementations.
+- In-memory family, invitation and general storage implementations for tests and selected use cases.
+
+Not every domain store shares the same database file or backend. The server composes each store explicitly.
 
 ## Boundaries
 
-- `agent-storage` will own persistence contracts and concrete storage adapters.
-- `agent-service` will decide when run state, messages, and events need to be persisted.
-- `agent-runtime` will remain independent of database technology.
-- `agent-server` will configure and compose the selected storage implementation.
+- `agent-storage` owns persistence contracts, stored data types and concrete storage adapters.
+- `agent-service` decides when run state, messages, events, usage and checkpoints are persisted and when explicit resume is attempted.
+- `agent-runtime` remains independent of database technology and interacts with checkpoint/artifact storage through capabilities.
+- `agent-server` configures and composes the selected storage implementations.
 
 ## Non-goals
 
-This crate will not schedule or execute agent runs, expose an HTTP API, or decide authorization policy. Persistence alone will not imply exactly-once execution of external tool side effects; recovery and idempotency semantics will need to be defined across the service and tool boundaries.
+This crate does not schedule or execute agent runs, expose an HTTP API, or decide authorization policy. Persistence alone does not provide exactly-once semantics for external tool side effects; those require idempotency, reconciliation and authorization-aware recovery across service and tool boundaries.
