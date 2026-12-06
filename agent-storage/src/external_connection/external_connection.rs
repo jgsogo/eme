@@ -2,19 +2,6 @@
 use crate::UserId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-impl ExternalConnectionStatus {
-    fn parse(s: &str) -> Result<Self, ExternalConnectionStorageError> {
-        match s {
-            "active" => Ok(Self::Active),
-            "broken" => Ok(Self::Broken),
-            "revoked" => Ok(Self::Revoked),
-            _ => Err(ExternalConnectionStorageError::Backend(format!(
-                "invalid connection status: {s}"
-            ))),
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExternalConnection {
     pub id: ExternalConnectionId,
