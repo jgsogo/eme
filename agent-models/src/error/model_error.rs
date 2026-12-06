@@ -2,8 +2,6 @@
 
 use super::ModelFailureCategory;
 
-use super::ModelFailureCategory;
-
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
     #[error("Model name is invalid: {0}")]
