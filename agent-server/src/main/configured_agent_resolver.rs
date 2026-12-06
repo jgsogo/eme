@@ -250,6 +250,10 @@ impl Tool for DelegateAgentTool {
         child_context.delegation_depth += 1;
         child_context.conversation_id = None;
         child_context.run_id = None;
+        // The child's artifact capability must be rebuilt from its own run
+        // context; inheriting the parent's capability would prevent resolving
+        // child run-scoped outputs and would leak parent delegated access.
+        child_context.artifacts = None;
 
         let mut child_input = task.to_owned();
         if let Some(extra_context) = arguments
