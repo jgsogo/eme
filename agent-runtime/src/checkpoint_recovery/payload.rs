@@ -1,0 +1,9 @@
+//! Payload type.
+
+use super::*;
+
+    #[derive(Deserialize)]
+    pub(super) struct Payload {
+        pub(super) messages: Vec<crate::Message>,
+        pub(super) iteration: usize,
+    }
