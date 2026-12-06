@@ -8,9 +8,9 @@ mod recovered_execution;
 
 pub use checkpoint_recovery::CheckpointRecovery;
 pub use checkpoint_recovery_error::CheckpointRecoveryError;
+use payload::Payload;
 pub use pending_tool_call::PendingToolCall;
 pub use recovered_execution::RecoveredExecution;
-use payload::Payload;
 
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
