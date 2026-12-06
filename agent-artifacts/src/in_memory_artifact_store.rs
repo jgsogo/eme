@@ -262,7 +262,9 @@ impl ArtifactStore for InMemoryArtifactStore {
             return Err(ArtifactError::Expired);
         }
         let descriptor = artifact.descriptor();
-        let expires_at = artifact.metadata.expires_at.clone();
+        // A grant retains the source artifact for the recipient conversation's
+        // lifetime, even after the source run's ordinary TTL elapses.
+        let expires_at = None;
         drop(artifacts);
         self.delegations
             .write()
@@ -310,14 +312,8 @@ impl ArtifactStore for InMemoryArtifactStore {
         if artifact.metadata.owner_id != access.principal_id {
             return Err(ArtifactError::NotFound);
         }
-        if artifact
-            .metadata
-            .expires_at
-            .as_ref()
-            .is_some_and(|value| value <= &Utc::now())
-        {
-            return Err(ArtifactError::Expired);
-        }
+        // The active conversation grant is the retention authority here.
+        // The source artifact's original expiry still applies to direct reads.
         validate_reference_identity(artifact, reference)?;
         Ok(artifact.clone())
     }
