@@ -29,10 +29,8 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{path::Path, str::FromStr, sync::Arc};
-use thiserror::Error;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
