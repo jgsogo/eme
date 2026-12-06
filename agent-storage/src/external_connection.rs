@@ -37,7 +37,20 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const NONCE_LEN: usize = 12;
-self.0.fmt(f)
+
+impl ExternalConnectionId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+impl Default for ExternalConnectionId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl std::fmt::Display for ExternalConnectionId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 impl FromStr for ExternalConnectionId {
@@ -102,16 +115,7 @@ impl ExternalConnectionStatus {
         }
     }
 }
-pted_refresh_token,granted_scopes,status,created_at,updated_at,revoked_at
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,'active',?8,?8,NULL)
-                 ON CONFLICT(owner_id,provider,provider_subject) DO UPDATE SET
-                    display_email=excluded.display_email,
-                    encrypted_refresh_token=excluded.encrypted_refresh_token,
-                    granted_scopes=excluded.granted_scopes,
-                    status='active',
-                    updated_at=excluded.updated_at,
-                    revoked_at=NULL
-                 RETURNING id",
+d",
                 params![
                     id.to_string(),
                     x.owner_id.to_string(),
