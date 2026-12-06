@@ -1,6 +1,5 @@
 //! Errors returned by external-connection persistence operations.
 use thiserror::Error;
-
 #[derive(Debug, Error)]
 pub enum ExternalConnectionStorageError {
     #[error("external connection was not found")]
