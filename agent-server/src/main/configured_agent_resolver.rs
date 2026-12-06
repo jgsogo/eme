@@ -287,12 +287,28 @@ impl Tool for DelegateAgentTool {
             )));
         }
 
+        // Child payloads stay in the artifact store. The trusted delegation
+        // tool grants the parent conversation read-only access and returns only
+        // payload-free descriptors/references for later turns.
+        let mut delegated_artifacts = Vec::new();
+        if context.conversation_id.is_some()
+            && let Some(access) = context.artifacts.as_ref()
+        {
+            for artifact in &result.artifacts {
+                let descriptor = access.grant(&artifact.reference()).await.map_err(|error| {
+                    ToolError::Execution(format!("could not share child artifact with parent conversation: {error}"))
+                })?;
+                delegated_artifacts.push(descriptor);
+            }
+        }
+
         Ok(json!({
             "run_id": child_run_id,
             "parent_run_id": context.run_id,
             "agent": target,
             "status": format!("{:?}", result.status).to_lowercase(),
             "output": result.response,
+            "artifacts": delegated_artifacts,
             "iterations": result.iterations
         }).to_string())
     }
