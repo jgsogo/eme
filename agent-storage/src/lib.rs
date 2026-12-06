@@ -1,4 +1,13 @@
 //! Persistence contracts and storage backends for the EME agent platform.
+//!
+//! This crate defines the storage-facing domain types and contracts used by
+//! conversations, runs, checkpoints, families, identities, external connections,
+//! and usage records. It also provides in-memory and SQLite implementations
+//! used by the platform's services.
+//!
+//! Service orchestration and agent execution belong to the service and runtime
+//! crates; this crate is responsible for persistence models, storage interfaces,
+//! and their concrete backends.
 
 mod connected_calendar;
 mod contracts;

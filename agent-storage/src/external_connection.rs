@@ -1,7 +1,28 @@
 //! Provider-independent persistence for external OAuth connections.
+
+mod consumed_external_authorization;
+mod credential_cipher;
+mod external_connection;
+mod external_connection_id;
+mod external_connection_status;
+mod external_connection_storage_error;
+mod external_connection_store;
+mod new_external_authorization;
+mod new_external_connection;
+mod sqlite_external_connection_store;
+
 use crate::UserId;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+pub use consumed_external_authorization::ConsumedExternalAuthorization;
+pub use credential_cipher::CredentialCipher;
+pub use external_connection::ExternalConnection;
+pub use external_connection_id::ExternalConnectionId;
+pub use external_connection_status::ExternalConnectionStatus;
+pub use external_connection_storage_error::ExternalConnectionStorageError;
+pub use external_connection_store::ExternalConnectionStore;
+pub use new_external_authorization::NewExternalAuthorization;
+pub use new_external_connection::NewExternalConnection;
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
@@ -9,15 +30,13 @@ use ring::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+pub use sqlite_external_connection_store::SqliteExternalConnectionStore;
 use std::{path::Path, str::FromStr, sync::Arc};
 use thiserror::Error;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const NONCE_LEN: usize = 12;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ExternalConnectionId(Uuid);
 impl ExternalConnectionId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
@@ -40,10 +59,6 @@ impl FromStr for ExternalConnectionId {
     }
 }
 
-#[derive(Clone)]
-pub struct CredentialCipher {
-    key: [u8; 32],
-}
 impl CredentialCipher {
     pub fn new(key: [u8; 32]) -> Self {
         Self { key }
@@ -85,13 +100,6 @@ impl CredentialCipher {
             .map_err(|_| ExternalConnectionStorageError::Encryption)
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExternalConnectionStatus {
-    Active,
-    Broken,
-    Revoked,
-}
 impl ExternalConnectionStatus {
     fn parse(s: &str) -> Result<Self, ExternalConnectionStorageError> {
         match s {
@@ -104,127 +112,7 @@ impl ExternalConnectionStatus {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExternalConnection {
-    pub id: ExternalConnectionId,
-    pub owner_id: UserId,
-    pub provider: String,
-    pub provider_subject: String,
-    pub display_email: Option<String>,
-    /// Never include ciphertext in serialized API responses.
-    #[serde(skip)]
-    pub encrypted_refresh_token: Vec<u8>,
-    pub granted_scopes: Vec<String>,
-    pub status: ExternalConnectionStatus,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
-}
-pub struct NewExternalConnection {
-    pub owner_id: UserId,
-    pub provider: String,
-    pub provider_subject: String,
-    pub display_email: Option<String>,
-    pub refresh_token: String,
-    pub granted_scopes: Vec<String>,
-}
-pub struct NewExternalAuthorization {
-    pub user_id: UserId,
-    pub provider: String,
-    pub state: String,
-    pub pkce_verifier: String,
-    pub requested_scopes: Vec<String>,
-    pub expires_at: DateTime<Utc>,
-}
-pub struct ConsumedExternalAuthorization {
-    pub id: Uuid,
-    pub user_id: UserId,
-    pub provider: String,
-    pub pkce_verifier: String,
-    pub requested_scopes: Vec<String>,
-    pub created_at: DateTime<Utc>,
-}
 
-#[derive(Debug, Error)]
-pub enum ExternalConnectionStorageError {
-    #[error("external connection was not found")]
-    NotFound,
-    #[error("external connection already exists for this provider account")]
-    AlreadyExists,
-    #[error("pending authorization was not found")]
-    AuthorizationNotFound,
-    #[error("pending authorization has expired")]
-    AuthorizationExpired,
-    #[error("pending authorization has already been consumed")]
-    AuthorizationConsumed,
-    #[error("authorization provider does not match")]
-    ProviderMismatch,
-    #[error("required value is empty")]
-    EmptyRequiredValue,
-    #[error("refresh token must not be empty")]
-    EmptyRefreshToken,
-    #[error("credential encryption or authentication failed")]
-    Encryption,
-    #[error("external connection storage backend failed: {0}")]
-    Backend(String),
-}
-#[async_trait]
-pub trait ExternalConnectionStore: Send + Sync {
-    async fn create_connection(
-        &self,
-        input: NewExternalConnection,
-    ) -> Result<ExternalConnection, ExternalConnectionStorageError>;
-    async fn get_connection(
-        &self,
-        owner: UserId,
-        id: ExternalConnectionId,
-    ) -> Result<Option<ExternalConnection>, ExternalConnectionStorageError>;
-    /// Decrypt a refresh token for a trusted server-side provider operation.
-    /// This must never be exposed through an HTTP response or agent tool.
-    async fn refresh_token(
-        &self,
-        owner: UserId,
-        id: ExternalConnectionId,
-    ) -> Result<String, ExternalConnectionStorageError>;
-    async fn list_connections(
-        &self,
-        owner: UserId,
-    ) -> Result<Vec<ExternalConnection>, ExternalConnectionStorageError>;
-    /// None preserves the existing encrypted refresh token.
-    async fn update_credentials(
-        &self,
-        owner: UserId,
-        id: ExternalConnectionId,
-        token: Option<String>,
-        scopes: Vec<String>,
-    ) -> Result<ExternalConnection, ExternalConnectionStorageError>;
-    async fn mark_connection_broken(
-        &self,
-        owner: UserId,
-        id: ExternalConnectionId,
-    ) -> Result<(), ExternalConnectionStorageError>;
-    async fn revoke_connection(
-        &self,
-        owner: UserId,
-        id: ExternalConnectionId,
-    ) -> Result<(), ExternalConnectionStorageError>;
-    async fn begin_authorization(
-        &self,
-        input: NewExternalAuthorization,
-    ) -> Result<Uuid, ExternalConnectionStorageError>;
-    /// Atomically consumes state and decrypts its PKCE verifier; a state succeeds once.
-    async fn consume_authorization(
-        &self,
-        provider: &str,
-        state: &str,
-        now: DateTime<Utc>,
-    ) -> Result<ConsumedExternalAuthorization, ExternalConnectionStorageError>;
-}
-#[derive(Clone)]
-pub struct SqliteExternalConnectionStore {
-    db: Arc<Mutex<Connection>>,
-    cipher: CredentialCipher,
-}
 impl SqliteExternalConnectionStore {
     pub fn open(path: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, rusqlite::Error> {
         let db = Connection::open(path)?;
