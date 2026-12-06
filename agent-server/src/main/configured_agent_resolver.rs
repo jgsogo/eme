@@ -7,7 +7,7 @@ mod delegate_agent_tool;
 #[path = "configured_agent_resolver/registry_model_router.rs"]
 mod registry_model_router;
 
-pub(super) use resolver_definition::ConfiguredAgentResolver;
+pub(crate) use resolver_definition::ConfiguredAgentResolver;
 use delegate_agent_tool::DelegateAgentTool;
 use registry_model_router::RegistryModelRouter;
 

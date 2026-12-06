@@ -4,7 +4,7 @@ use super::*;
 use notes_tools::NotesStore;
 
 /// Resolves configured agent names into concrete runtime instances.
-pub(super) struct ConfiguredAgentResolver {
+pub(crate) struct ConfiguredAgentResolver {
     pub(super) agents: Arc<AgentRegistry>,
     pub(super) models: Arc<ModelRegistry>,
     pub(super) tools: Arc<ToolRegistry>,
