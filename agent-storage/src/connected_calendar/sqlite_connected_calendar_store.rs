@@ -1,7 +1,8 @@
-//! SQLite implementation of the connected-calendar persistence contract.
-use rusqlite::Connection;
-use std::sync::{Arc, Mutex};
+//! SqliteConnectedCalendarStore domain type.
+
+use super::*;
+
 #[derive(Clone)]
 pub struct SqliteConnectedCalendarStore {
-    pub(super) db: Arc<Mutex<Connection>>,
+    pub(super) db: std::sync::Arc<std::sync::Mutex<Connection>>,
 }

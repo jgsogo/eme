@@ -1,14 +1,6 @@
-//! SQLite implementation of the external-connection persistence contract.
+//! SqliteExternalConnectionStore domain type.
 
-use ring::{
-    aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
-    rand::{SecureRandom, SystemRandom},
-};
-use rusqlite::Connection;
-use std::{path::Path, sync::Arc};
-use tokio::sync::Mutex;
-
-use super::CredentialCipher;
+use super::*;
 
 #[derive(Clone)]
 pub struct SqliteExternalConnectionStore {

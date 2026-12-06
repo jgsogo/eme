@@ -1,4 +1,6 @@
-//! Encryption helper for persisted provider credentials.
+//! CredentialCipher domain type.
+
+use super::*;
 
 #[derive(Clone)]
 pub struct CredentialCipher {

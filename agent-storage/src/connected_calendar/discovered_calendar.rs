@@ -1,4 +1,6 @@
-//! Calendar metadata discovered from the external provider.
+//! DiscoveredCalendar domain type.
+
+use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredCalendar {

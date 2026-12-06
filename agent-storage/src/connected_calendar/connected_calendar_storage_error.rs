@@ -1,5 +1,7 @@
-//! Errors returned by connected-calendar persistence operations.
-use thiserror::Error;
+//! ConnectedCalendarStorageError domain type.
+
+use super::*;
+
 #[derive(Debug, Error)]
 pub enum ConnectedCalendarStorageError {
     #[error("active external connection was not found")]

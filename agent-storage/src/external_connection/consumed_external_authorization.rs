@@ -1,7 +1,6 @@
-//! One-time authorization state consumed by the OAuth callback.
-use crate::UserId;
-use chrono::{DateTime, Utc};
-use uuid::Uuid;
+//! ConsumedExternalAuthorization domain type.
+
+use super::*;
 
 pub struct ConsumedExternalAuthorization {
     pub id: Uuid,

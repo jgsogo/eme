@@ -1,5 +1,7 @@
-//! Errors returned by external-connection persistence operations.
-use thiserror::Error;
+//! ExternalConnectionStorageError domain type.
+
+use super::*;
+
 #[derive(Debug, Error)]
 pub enum ExternalConnectionStorageError {
     #[error("external connection was not found")]

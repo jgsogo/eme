@@ -1,24 +1,12 @@
-//! Persisted provider connection metadata and encrypted credentials.
+//! ExternalConnection domain type.
 
-use crate::UserId;
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use super::*;
 
-use super::{ExternalConnectionId, ExternalConnectionStatus};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExternalConnection {
-    pub id: ExternalConnectionId,
-    pub owner_id: UserId,
-    pub provider: String,
-    pub provider_subject: String,
-    pub display_email: Option<String>,
-    /// Never include ciphertext in serialized API responses.
-    #[serde(skip)]
-    pub encrypted_refresh_token: Vec<u8>,
-    pub granted_scopes: Vec<String>,
-    pub status: ExternalConnectionStatus,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ExternalConnectionId(Uuid);
+impl ExternalConnectionId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
 }

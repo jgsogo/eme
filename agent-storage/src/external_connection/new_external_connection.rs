@@ -1,6 +1,6 @@
-//! Input required to create an external provider connection.
+//! NewExternalConnection domain type.
 
-use crate::UserId;
+use super::*;
 
 pub struct NewExternalConnection {
     pub owner_id: UserId,

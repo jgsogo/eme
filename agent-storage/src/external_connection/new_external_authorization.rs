@@ -1,7 +1,6 @@
-//! Pending OAuth authorization state that must be persisted before redirect.
+//! NewExternalAuthorization domain type.
 
-use crate::UserId;
-use chrono::{DateTime, Utc};
+use super::*;
 
 pub struct NewExternalAuthorization {
     pub user_id: UserId,

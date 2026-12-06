@@ -1,35 +1,30 @@
 //! Persistence for calendars discovered through external provider connections.
 
-mod connected_calendar_id;
 mod calendar_access_mode;
 mod calendar_family_access;
-mod discovered_calendar;
 mod connected_calendar;
+mod connected_calendar_id;
 mod connected_calendar_storage_error;
 mod connected_calendar_store;
+mod discovered_calendar;
 mod sqlite_connected_calendar_store;
 
-pub use connected_calendar_id::ConnectedCalendarId;
 pub use calendar_access_mode::CalendarAccessMode;
 pub use calendar_family_access::CalendarFamilyAccess;
-pub use discovered_calendar::DiscoveredCalendar;
 pub use connected_calendar::ConnectedCalendar;
+pub use connected_calendar_id::ConnectedCalendarId;
 pub use connected_calendar_storage_error::ConnectedCalendarStorageError;
 pub use connected_calendar_store::ConnectedCalendarStore;
+pub use discovered_calendar::DiscoveredCalendar;
 pub use sqlite_connected_calendar_store::SqliteConnectedCalendarStore;
 use crate::{ExternalConnectionId, FamilyId, UserId};
 use async_trait::async_trait;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use std::{path::Path, str::FromStr};
+use thiserror::Error;
 use uuid::Uuid;
 
-
-
-impl ConnectedCalendarId {
-    pub fn new() -> Self {
-        Self(Uuid::new_v4())
-    }
-}
 impl Default for ConnectedCalendarId {
     fn default() -> Self {
         Self::new()
@@ -46,7 +41,6 @@ impl FromStr for ConnectedCalendarId {
         Uuid::parse_str(value).map(Self)
     }
 }
-
 
 impl CalendarAccessMode {
     fn as_str(self) -> &'static str {
@@ -66,7 +60,6 @@ impl CalendarAccessMode {
     }
 }
 
-
 impl CalendarFamilyAccess {
     fn as_str(self) -> &'static str {
         match self {
@@ -85,15 +78,22 @@ impl CalendarFamilyAccess {
     }
 }
 
-
-
-
-
-
-
-
-
-
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectedCalendar {
+    pub id: ConnectedCalendarId,
+    pub owner_id: UserId,
+    pub connection_id: ExternalConnectionId,
+    /// Provider IDs are server-side routing details, never part of HTTP responses.
+    #[serde(skip_serializing)]
+    pub provider_calendar_id: String,
+    pub display_name: Option<String>,
+    pub time_zone: Option<String>,
+    pub provider_access_role: Option<String>,
+    pub selected: bool,
+    pub access_mode: CalendarAccessMode,
+    pub family_id: Option<FamilyId>,
+    pub family_access: Option<CalendarFamilyAccess>,
+}
 
 impl SqliteConnectedCalendarStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, rusqlite::Error> {

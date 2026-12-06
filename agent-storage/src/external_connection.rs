@@ -1,25 +1,25 @@
 //! Provider-independent persistence for external OAuth connections.
 
-mod external_connection_id;
-mod credential_cipher;
-mod external_connection_status;
-mod external_connection;
-mod new_external_connection;
-mod new_external_authorization;
 mod consumed_external_authorization;
+mod credential_cipher;
+mod external_connection;
+mod external_connection_id;
+mod external_connection_status;
 mod external_connection_storage_error;
 mod external_connection_store;
+mod new_external_authorization;
+mod new_external_connection;
 mod sqlite_external_connection_store;
 
-pub use external_connection_id::ExternalConnectionId;
-pub use credential_cipher::CredentialCipher;
-pub use external_connection_status::ExternalConnectionStatus;
-pub use external_connection::ExternalConnection;
-pub use new_external_connection::NewExternalConnection;
-pub use new_external_authorization::NewExternalAuthorization;
 pub use consumed_external_authorization::ConsumedExternalAuthorization;
+pub use credential_cipher::CredentialCipher;
+pub use external_connection::ExternalConnection;
+pub use external_connection_id::ExternalConnectionId;
+pub use external_connection_status::ExternalConnectionStatus;
 pub use external_connection_storage_error::ExternalConnectionStorageError;
 pub use external_connection_store::ExternalConnectionStore;
+pub use new_external_authorization::NewExternalAuthorization;
+pub use new_external_connection::NewExternalConnection;
 pub use sqlite_external_connection_store::SqliteExternalConnectionStore;
 use crate::UserId;
 use async_trait::async_trait;
@@ -29,18 +29,14 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{path::Path, str::FromStr, sync::Arc};
+use thiserror::Error;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const NONCE_LEN: usize = 12;
-
-impl ExternalConnectionId {
-    pub fn new() -> Self {
-        Self(Uuid::new_v4())
-    }
-}
 impl Default for ExternalConnectionId {
     fn default() -> Self {
         Self::new()
@@ -57,7 +53,6 @@ impl FromStr for ExternalConnectionId {
         Uuid::parse_str(s).map(Self)
     }
 }
-
 
 impl CredentialCipher {
     pub fn new(key: [u8; 32]) -> Self {
@@ -100,7 +95,6 @@ impl CredentialCipher {
             .map_err(|_| ExternalConnectionStorageError::Encryption)
     }
 }
-
 impl ExternalConnectionStatus {
     fn parse(s: &str) -> Result<Self, ExternalConnectionStorageError> {
         match s {
@@ -113,7 +107,130 @@ impl ExternalConnectionStatus {
         }
     }
 }
-d",
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalConnection {
+    pub id: ExternalConnectionId,
+    pub owner_id: UserId,
+    pub provider: String,
+    pub provider_subject: String,
+    pub display_email: Option<String>,
+    /// Never include ciphertext in serialized API responses.
+    #[serde(skip)]
+    pub encrypted_refresh_token: Vec<u8>,
+    pub granted_scopes: Vec<String>,
+    pub status: ExternalConnectionStatus,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+impl SqliteExternalConnectionStore {
+    pub fn open(path: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, rusqlite::Error> {
+        let db = Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.execute_batch("PRAGMA foreign_keys=ON;")?;
+        db.execute_batch(include_str!("../migrations/0001_identity_and_families.sql"))?;
+        db.execute_batch(include_str!("../migrations/0002_family_invitations.sql"))?;
+        db.execute_batch(include_str!("../migrations/0003_external_connections.sql"))?;
+        let schema_version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if schema_version < 4 {
+            db.execute_batch(include_str!(
+                "../migrations/0004_external_connection_broken_status.sql"
+            ))?;
+            db.pragma_update(None, "user_version", 4)?;
+        }
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+            cipher: CredentialCipher::new(key),
+        })
+    }
+}
+fn backend(e: rusqlite::Error) -> ExternalConnectionStorageError {
+    ExternalConnectionStorageError::Backend(e.to_string())
+}
+fn time(s: &str) -> Result<DateTime<Utc>, ExternalConnectionStorageError> {
+    DateTime::parse_from_rfc3339(s)
+        .map(|v| v.with_timezone(&Utc))
+        .map_err(|e| ExternalConnectionStorageError::Backend(e.to_string()))
+}
+fn ensure_user(db: &Connection, id: UserId) -> Result<(), rusqlite::Error> {
+    let n = Utc::now().to_rfc3339();
+    db.execute(
+        "INSERT OR IGNORE INTO users(id,display_name,created_at,updated_at) VALUES(?1,NULL,?2,?2)",
+        params![id.to_string(), n],
+    )?;
+    Ok(())
+}
+fn scopes(v: &[String]) -> Result<String, ExternalConnectionStorageError> {
+    serde_json::to_string(v).map_err(|e| ExternalConnectionStorageError::Backend(e.to_string()))
+}
+fn parse_scopes(v: &str) -> Result<Vec<String>, ExternalConnectionStorageError> {
+    serde_json::from_str(v).map_err(|e| ExternalConnectionStorageError::Backend(e.to_string()))
+}
+fn state_hash(s: &str) -> String {
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+fn load(
+    db: &Connection,
+    owner: UserId,
+    id: ExternalConnectionId,
+) -> Result<Option<ExternalConnection>, ExternalConnectionStorageError> {
+    let row=db.query_row("SELECT provider,provider_subject,display_email,encrypted_refresh_token,granted_scopes,status,created_at,updated_at,revoked_at FROM external_connections WHERE owner_id=?1 AND id=?2",params![owner.to_string(),id.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Vec<u8>>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,r.get::<_,Option<String>>(8)?))).optional().map_err(backend)?;
+    row.map(|(p, s, e, t, sc, st, c, u, r)| {
+        Ok(ExternalConnection {
+            id,
+            owner_id: owner,
+            provider: p,
+            provider_subject: s,
+            display_email: e,
+            encrypted_refresh_token: t,
+            granted_scopes: parse_scopes(&sc)?,
+            status: ExternalConnectionStatus::parse(&st)?,
+            created_at: time(&c)?,
+            updated_at: time(&u)?,
+            revoked_at: r.map(|v| time(&v)).transpose()?,
+        })
+    })
+    .transpose()
+}
+#[async_trait]
+impl ExternalConnectionStore for SqliteExternalConnectionStore {
+    async fn create_connection(
+        &self,
+        x: NewExternalConnection,
+    ) -> Result<ExternalConnection, ExternalConnectionStorageError> {
+        if x.provider.trim().is_empty() || x.provider_subject.trim().is_empty() {
+            return Err(ExternalConnectionStorageError::EmptyRequiredValue);
+        }
+        if x.refresh_token.is_empty() {
+            return Err(ExternalConnectionStorageError::EmptyRefreshToken);
+        }
+        let token = self.cipher.encrypt(x.refresh_token.as_bytes())?;
+        let scopes = scopes(&x.granted_scopes)?;
+        let id = ExternalConnectionId::new();
+        let now = Utc::now().to_rfc3339();
+        let db = self.db.lock().await;
+        ensure_user(&db, x.owner_id).map_err(backend)?;
+        // Reauthorizing an existing Google account updates its credentials and
+        // reactivates a previously disconnected EME connection without
+        // changing the stable internal connection ID.
+        let stored_id: String = db
+            .query_row(
+                "INSERT INTO external_connections(
+                    id,owner_id,provider,provider_subject,display_email,
+                    encrypted_refresh_token,granted_scopes,status,created_at,updated_at,revoked_at
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,'active',?8,?8,NULL)
+                 ON CONFLICT(owner_id,provider,provider_subject) DO UPDATE SET
+                    display_email=excluded.display_email,
+                    encrypted_refresh_token=excluded.encrypted_refresh_token,
+                    granted_scopes=excluded.granted_scopes,
+                    status='active',
+                    updated_at=excluded.updated_at,
+                    revoked_at=NULL
+                 RETURNING id",
                 params![
                     id.to_string(),
                     x.owner_id.to_string(),
