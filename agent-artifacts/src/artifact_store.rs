@@ -41,4 +41,8 @@ pub trait ArtifactStore: Send + Sync {
     /// Resolve a payload-free descriptor through a conversation grant.
     async fn describe_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef)
         -> Result<ArtifactDescriptor, ArtifactError>;
+
+    /// Revoke a grant from the current conversation. Missing grants are a no-op.
+    async fn revoke(&self, access: &ArtifactAccessContext, reference: &ArtifactRef)
+        -> Result<(), ArtifactError>;
 }
