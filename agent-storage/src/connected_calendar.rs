@@ -1,15 +1,29 @@
 //! Persistence for calendars discovered through external provider connections.
+
+mod calendar_access_mode;
+mod calendar_family_access;
+mod connected_calendar;
+mod connected_calendar_id;
+mod connected_calendar_storage_error;
+mod connected_calendar_store;
+mod discovered_calendar;
+mod sqlite_connected_calendar_store;
+
 use crate::{ExternalConnectionId, FamilyId, UserId};
 use async_trait::async_trait;
+pub use calendar_access_mode::CalendarAccessMode;
+pub use calendar_family_access::CalendarFamilyAccess;
+pub use connected_calendar::ConnectedCalendar;
+pub use connected_calendar_id::ConnectedCalendarId;
+pub use connected_calendar_storage_error::ConnectedCalendarStorageError;
+pub use connected_calendar_store::ConnectedCalendarStore;
+pub use discovered_calendar::DiscoveredCalendar;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+pub use sqlite_connected_calendar_store::SqliteConnectedCalendarStore;
 use std::{path::Path, str::FromStr};
 use thiserror::Error;
 use uuid::Uuid;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ConnectedCalendarId(Uuid);
 
 impl ConnectedCalendarId {
     pub fn new() -> Self {
@@ -33,12 +47,6 @@ impl FromStr for ConnectedCalendarId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CalendarAccessMode {
-    ReadOnly,
-    ReadWrite,
-}
 impl CalendarAccessMode {
     fn as_str(self) -> &'static str {
         match self {
@@ -57,12 +65,6 @@ impl CalendarAccessMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CalendarFamilyAccess {
-    Viewer,
-    Contributor,
-}
 impl CalendarFamilyAccess {
     fn as_str(self) -> &'static str {
         match self {
@@ -79,94 +81,6 @@ impl CalendarFamilyAccess {
             ))),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiscoveredCalendar {
-    pub provider_calendar_id: String,
-    pub display_name: Option<String>,
-    pub time_zone: Option<String>,
-    pub provider_access_role: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConnectedCalendar {
-    pub id: ConnectedCalendarId,
-    pub owner_id: UserId,
-    pub connection_id: ExternalConnectionId,
-    /// Provider IDs are server-side routing details, never part of HTTP responses.
-    #[serde(skip_serializing)]
-    pub provider_calendar_id: String,
-    pub display_name: Option<String>,
-    pub time_zone: Option<String>,
-    pub provider_access_role: Option<String>,
-    pub selected: bool,
-    pub access_mode: CalendarAccessMode,
-    pub family_id: Option<FamilyId>,
-    pub family_access: Option<CalendarFamilyAccess>,
-}
-
-#[derive(Debug, Error)]
-pub enum ConnectedCalendarStorageError {
-    #[error("active external connection was not found")]
-    ConnectionNotFound,
-    #[error("connected calendar was not found")]
-    CalendarNotFound,
-    #[error("provider calendar ID must not be empty")]
-    EmptyProviderCalendarId,
-    #[error("Google account has not granted calendar write scope")]
-    InsufficientScopes,
-    #[error("calendar must be selected before it can be shared")]
-    FamilyShareRequiresSelected,
-    #[error("contributor sharing requires owner read/write access")]
-    FamilyWriteRequiresOwnerWrite,
-    #[error("connected calendar storage backend failed: {0}")]
-    Backend(String),
-}
-
-#[async_trait]
-pub trait ConnectedCalendarStore: Send + Sync {
-    async fn sync_discovered(
-        &self,
-        owner: UserId,
-        connection: ExternalConnectionId,
-        calendars: Vec<DiscoveredCalendar>,
-    ) -> Result<Vec<ConnectedCalendar>, ConnectedCalendarStorageError>;
-    async fn list_for_connection(
-        &self,
-        owner: UserId,
-        connection: ExternalConnectionId,
-    ) -> Result<Vec<ConnectedCalendar>, ConnectedCalendarStorageError>;
-    /// Resolve a selected calendar by its internal EME identifier.
-    /// Only calendars backed by an active provider connection are returned.
-    async fn get_selected(
-        &self,
-        id: ConnectedCalendarId,
-    ) -> Result<Option<ConnectedCalendar>, ConnectedCalendarStorageError>;
-    async fn update(
-        &self,
-        owner: UserId,
-        id: ConnectedCalendarId,
-        selected: Option<bool>,
-        access_mode: Option<CalendarAccessMode>,
-    ) -> Result<ConnectedCalendar, ConnectedCalendarStorageError>;
-    async fn share_with_family(
-        &self,
-        owner: UserId,
-        id: ConnectedCalendarId,
-        family_id: FamilyId,
-        access: CalendarFamilyAccess,
-    ) -> Result<ConnectedCalendar, ConnectedCalendarStorageError>;
-    async fn unshare_from_family(
-        &self,
-        owner: UserId,
-        id: ConnectedCalendarId,
-    ) -> Result<ConnectedCalendar, ConnectedCalendarStorageError>;
-}
-
-#[derive(Clone)]
-pub struct SqliteConnectedCalendarStore {
-    db: std::sync::Arc<std::sync::Mutex<Connection>>,
 }
 
 impl SqliteConnectedCalendarStore {

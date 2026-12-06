@@ -1,182 +1,28 @@
 //! Pure household entities and deterministic meal participation resolution.
-use chrono::{Datelike, Days, NaiveDate, Weekday};
-use serde::{Deserialize, Serialize};
 
-/// Stable household member identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FamilyMember {
-    pub id: i64,
-    pub name: String,
-    pub active: bool,
-}
+mod family_member;
+mod meal_arrangement;
+mod meal_exception;
+mod meal_participation;
+mod meal_type;
+mod meal_weekday;
+mod participation_resolver;
+mod participation_source;
+mod participation_status;
+mod recurring_participation_rule;
 
-/// Meal categories supported by the planner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MealType {
-    Lunch,
-    Dinner,
-}
-impl MealType {
-    pub const ALL: [Self; 2] = [Self::Lunch, Self::Dinner];
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Lunch => "lunch",
-            Self::Dinner => "dinner",
-        }
-    }
-    pub(crate) fn parse(value: &str) -> Option<Self> {
-        match value {
-            "lunch" => Some(Self::Lunch),
-            "dinner" => Some(Self::Dinner),
-            _ => None,
-        }
-    }
-}
+use chrono::{Days, NaiveDate};
 
-/// Explicit arrangement for a meal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MealArrangement {
-    Home,
-    School,
-    Away,
-    NotParticipating,
-}
-impl MealArrangement {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Home => "home",
-            Self::School => "school",
-            Self::Away => "away",
-            Self::NotParticipating => "not_participating",
-        }
-    }
-    pub(crate) fn parse(value: &str) -> Option<Self> {
-        match value {
-            "home" => Some(Self::Home),
-            "school" => Some(Self::School),
-            "away" => Some(Self::Away),
-            "not_participating" => Some(Self::NotParticipating),
-            _ => None,
-        }
-    }
-}
-
-/// Weekday index: Monday is zero and Sunday is six.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum MealWeekday {
-    Monday,
-    Tuesday,
-    Wednesday,
-    Thursday,
-    Friday,
-    Saturday,
-    Sunday,
-}
-impl MealWeekday {
-    pub fn from_date(date: NaiveDate) -> Self {
-        match date.weekday() {
-            Weekday::Mon => Self::Monday,
-            Weekday::Tue => Self::Tuesday,
-            Weekday::Wed => Self::Wednesday,
-            Weekday::Thu => Self::Thursday,
-            Weekday::Fri => Self::Friday,
-            Weekday::Sat => Self::Saturday,
-            Weekday::Sun => Self::Sunday,
-        }
-    }
-    pub(crate) fn from_number(value: u8) -> Option<Self> {
-        match value {
-            0 => Some(Self::Monday),
-            1 => Some(Self::Tuesday),
-            2 => Some(Self::Wednesday),
-            3 => Some(Self::Thursday),
-            4 => Some(Self::Friday),
-            5 => Some(Self::Saturday),
-            6 => Some(Self::Sunday),
-            _ => None,
-        }
-    }
-}
-
-/// Recurring rule with inclusive optional effective dates.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RecurringParticipationRule {
-    pub id: i64,
-    pub member_id: i64,
-    pub weekday: MealWeekday,
-    pub meal_type: MealType,
-    pub arrangement: MealArrangement,
-    pub effective_from: Option<NaiveDate>,
-    pub effective_until: Option<NaiveDate>,
-}
-impl RecurringParticipationRule {
-    pub fn applies_on(&self, date: NaiveDate) -> bool {
-        self.weekday == MealWeekday::from_date(date)
-            && self.effective_from.is_none_or(|from| date >= from)
-            && self.effective_until.is_none_or(|until| date <= until)
-    }
-}
-
-/// One-off date-specific override.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MealException {
-    pub id: i64,
-    pub member_id: i64,
-    pub date: NaiveDate,
-    pub meal_type: MealType,
-    pub arrangement: MealArrangement,
-}
-
-/// Source of a configured arrangement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParticipationSource {
-    RecurringRule,
-    DateException,
-}
-
-/// Missing configuration differs from an explicit not-participating choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParticipationStatus {
-    Unconfigured,
-    Configured {
-        arrangement: MealArrangement,
-        source: ParticipationSource,
-    },
-}
-
-/// Resolved arrangement for one member, meal and local calendar date.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MealParticipation {
-    pub date: NaiveDate,
-    pub meal_type: MealType,
-    pub member: FamilyMember,
-    pub status: ParticipationStatus,
-}
-
-/// Stateless resolver independent of persistence, HTTP and the agent runtime.
-pub struct ParticipationResolver;
-impl ParticipationResolver {
-    pub fn resolve_date(
-        date: NaiveDate,
-        members: &[FamilyMember],
-        rules: &[RecurringParticipationRule],
-        exceptions: &[MealException],
-    ) -> Vec<MealParticipation> {
-        resolve_date(date, members, rules, exceptions)
-    }
-    pub fn resolve_week(
-        start: NaiveDate,
-        members: &[FamilyMember],
-        rules: &[RecurringParticipationRule],
-        exceptions: &[MealException],
-    ) -> Vec<MealParticipation> {
-        resolve_week(start, members, rules, exceptions)
-    }
-}
+pub use family_member::FamilyMember;
+pub use meal_arrangement::MealArrangement;
+pub use meal_exception::MealException;
+pub use meal_participation::MealParticipation;
+pub use meal_type::MealType;
+pub use meal_weekday::MealWeekday;
+pub use participation_resolver::ParticipationResolver;
+pub use participation_source::ParticipationSource;
+pub use participation_status::ParticipationStatus;
+pub use recurring_participation_rule::RecurringParticipationRule;
 
 /// Resolve all active members for lunch and dinner. Exceptions win. Overlapping rules
 /// use the latest effective start (unbounded first), then the greatest rule ID.
