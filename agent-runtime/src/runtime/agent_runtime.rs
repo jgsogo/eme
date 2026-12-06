@@ -656,6 +656,9 @@ impl AgentRuntime {
         context.run_id = Some(run_id);
         context.agent_id = Some(agent.id.clone());
         context.cancellation = Some(cancellation.clone());
+        if context.artifacts.is_none() {
+            context.artifacts = self.tools.artifact_access(&context);
+        }
         let deadline = self
             .timeout
             .map(|timeout| tokio::time::Instant::now() + timeout);
