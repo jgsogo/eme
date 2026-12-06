@@ -24,7 +24,7 @@ pub use agents::agents_api;
 pub use books::books_api;
 pub use conversations::{
     ContinueConversationRequest, ConversationSummary, CreateConversationRequest,
-    UpdateConversationRequest, conversations_api,
+    UpdateConversationRequest, conversation_artifacts_v2_api, conversations_api,
 };
 pub use families::{LanInvitationConfig, families_api, invitations_api};
 pub use google_oauth::{GoogleOAuthState, google_integrations_api};

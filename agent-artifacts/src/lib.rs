@@ -17,6 +17,7 @@ mod artifact_error;
 mod artifact_id;
 mod artifact_inspection;
 mod artifact_metadata;
+mod artifact_page;
 mod artifact_provenance;
 mod artifact_ref;
 mod artifact_scope;
@@ -33,6 +34,9 @@ pub use artifact_error::ArtifactError;
 pub use artifact_id::ArtifactId;
 pub use artifact_inspection::ArtifactInspection;
 pub use artifact_metadata::ArtifactMetadata;
+pub use artifact_page::{
+    ArtifactPage, ArtifactPagePosition, ArtifactPageQuery, MAX_ARTIFACT_PAGE_SIZE,
+};
 pub use artifact_provenance::ArtifactProvenance;
 pub use artifact_ref::ArtifactRef;
 pub use artifact_scope::ArtifactScope;
