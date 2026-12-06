@@ -23,7 +23,6 @@ use crate::{
     WatchHistorySource, WatchmodeClient,
 };
 
-
 impl MediaToolServices {
     pub fn new(
         store: MediaStore,

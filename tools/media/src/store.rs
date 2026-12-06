@@ -24,7 +24,6 @@ use crate::{
     StreamingOffer,
 };
 
-
 impl MediaStore {
     /// Open or create a media database at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, MediaStoreError> {
@@ -863,7 +862,6 @@ impl MediaStore {
 }
 
 
-
 fn hash_state(state: &str) -> String {
     Sha256::digest(state.as_bytes())
         .iter()
@@ -882,7 +880,6 @@ fn decode<T: serde::de::DeserializeOwned>(value: &str) -> Result<T, MediaStoreEr
 fn storage(error: rusqlite::Error) -> MediaStoreError {
     MediaStoreError::Storage(error.to_string())
 }
-
 
 #[cfg(test)]
 mod tests {
