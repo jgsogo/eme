@@ -7,12 +7,12 @@ mod trakt_profile_request;
 mod trakt_sync_query;
 
 pub use media_api_state::MediaApiState;
+use std::collections::HashSet;
+use std::{str::FromStr, sync::Arc};
 use trakt_callback_query::TraktCallbackQuery;
 use trakt_link_request::TraktLinkRequest;
 use trakt_profile_request::TraktProfileRequest;
 use trakt_sync_query::TraktSyncQuery;
-use std::collections::HashSet;
-use std::{str::FromStr, sync::Arc};
 
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post,
@@ -26,11 +26,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::auth::TelegramAuth;
-
-
-
-
-
 
 #[get("/trakt/profiles")]
 async fn list_trakt_profiles(

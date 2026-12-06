@@ -10,10 +10,10 @@ mod start_google_o_auth_request;
 mod start_google_o_auth_response;
 mod update_connected_calendar_request;
 
-pub use google_o_auth_state::GoogleOAuthState;
 use connected_calendar_response::ConnectedCalendarResponse;
 use connected_google_account::ConnectedGoogleAccount;
 use google_o_auth_callback::GoogleOAuthCallback;
+pub use google_o_auth_state::GoogleOAuthState;
 use requested_access::RequestedAccess;
 use share_calendar_with_family_request::ShareCalendarWithFamilyRequest;
 use start_google_o_auth_request::StartGoogleOAuthRequest;
@@ -42,7 +42,6 @@ use google_tool::{
 use serde::{Deserialize, Serialize};
 
 const AUTHORIZATION_TTL_MINUTES: i64 = 10;
-
 
 impl GoogleOAuthState {
     pub fn from_env(data_dir: &Path) -> Result<Self, String> {
@@ -146,7 +145,6 @@ fn current_user_id(
     Ok(identity.user_id)
 }
 
-
 impl From<RequestedAccess> for CalendarScope {
     fn from(value: RequestedAccess) -> Self {
         match value {
@@ -155,8 +153,6 @@ impl From<RequestedAccess> for CalendarScope {
         }
     }
 }
-
-
 
 #[post("/oauth/start")]
 async fn start_oauth(
@@ -220,8 +216,6 @@ async fn start_oauth(
         expires_in_seconds: (AUTHORIZATION_TTL_MINUTES * 60) as u64,
     })
 }
-
-
 
 #[get("/oauth/callback")]
 async fn oauth_callback(
@@ -554,7 +548,6 @@ async fn disconnect(
     HttpResponse::NoContent().finish()
 }
 
-
 impl From<agent_storage::ConnectedCalendar> for ConnectedCalendarResponse {
     fn from(calendar: agent_storage::ConnectedCalendar) -> Self {
         Self {
@@ -721,7 +714,6 @@ async fn sync_connected_calendars(
     }
 }
 
-
 #[actix_web::patch("/calendars/{calendar_id}")]
 async fn update_connected_calendar(
     request: HttpRequest,
@@ -759,7 +751,6 @@ async fn update_connected_calendar(
         Err(error) => calendar_storage_error(error),
     }
 }
-
 
 fn family_sharing_error(error: FamilyServiceError) -> HttpResponse {
     match error {

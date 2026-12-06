@@ -86,7 +86,6 @@ impl From<Conversation> for ConversationSummary {
     }
 }
 
-
 fn estimate_history_tokens(messages: &[agent_runtime::Message]) -> usize {
     serde_json::to_string(messages)
         .map(|serialized| serialized.len().div_ceil(4))
@@ -443,9 +442,6 @@ async fn list_conversation_artifacts(
         }
     }
 }
-
-
-
 
 fn parse_artifact_time(
     value: Option<&str>,

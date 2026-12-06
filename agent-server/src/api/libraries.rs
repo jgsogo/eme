@@ -16,7 +16,6 @@ use serde::Deserialize;
 
 use super::books::{actor, book_error};
 
-
 #[get("")]
 async fn list(
     request: HttpRequest,

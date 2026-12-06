@@ -3,8 +3,6 @@
 mod search_query;
 mod shopping_range_query;
 
-use search_query::SearchQuery;
-use shopping_range_query::ShoppingRangeQuery;
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path, Query},
@@ -16,9 +14,10 @@ use meal_planner::{
     MealPlannerApplication, MealPlannerError, MealPlannerStore, NewShoppingListItem, RecipeDraft,
     ShoppingListItemUpdate, WeeklyPlanDraft,
 };
+use search_query::SearchQuery;
 use serde::Deserialize;
+use shopping_range_query::ShoppingRangeQuery;
 use std::{str::FromStr, sync::Arc};
-
 
 fn error_response(error: MealPlannerError) -> HttpResponse {
     match error {
