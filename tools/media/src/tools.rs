@@ -4,9 +4,9 @@ mod media_action;
 mod media_tool;
 mod media_tool_services;
 
-pub use media_tool_services::MediaToolServices;
 use media_action::MediaAction;
 use media_tool::MediaTool;
+pub use media_tool_services::MediaToolServices;
 use std::str::FromStr;
 
 use agent_runtime::{Tool, ToolContext, ToolDefinition, ToolError, ToolRegistry};
@@ -222,8 +222,6 @@ pub fn register_media_tools(
     }
     Ok(())
 }
-
-
 
 #[async_trait]
 impl Tool for MediaTool {

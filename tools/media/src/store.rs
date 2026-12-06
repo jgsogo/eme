@@ -861,7 +861,6 @@ impl MediaStore {
     }
 }
 
-
 fn hash_state(state: &str) -> String {
     Sha256::digest(state.as_bytes())
         .iter()
