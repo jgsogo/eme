@@ -1,13 +1,22 @@
-//! Generic tools that expose useful information from the runtime and external public data sources.
+//! Generic tools that expose useful information from the runtime and external
+//! public data sources.
+//!
+//! The crate groups small, provider-independent utilities for date and time,
+//! public holidays, sleep/delay operations, and tweet retrieval. Its public
+//! integration point registers these tools with the agent runtime.
+//!
+//! Agent execution, authorization, and tool selection remain responsibilities
+//! of the runtime and host application.
 
 mod datetime;
 mod holidays;
 mod sleep;
 mod tweet;
 
+use std::path::PathBuf;
+
 use agent_config::ConfigError;
 use agent_runtime::ToolRegistry;
-use std::path::PathBuf;
 
 /// Register all generic tools.
 pub fn register_tools(registry: &mut ToolRegistry) -> Result<(), ConfigError> {
