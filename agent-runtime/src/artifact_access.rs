@@ -35,6 +35,11 @@ impl ArtifactAccess {
         self.store.grant(&self.context, reference).await
     }
 
+    /// Revoke a delegated artifact from this conversation.
+    pub async fn revoke(&self, reference: &ArtifactRef) -> Result<(), ArtifactError> {
+        self.store.revoke(&self.context, reference).await
+    }
+
     pub async fn create(&self, artifact: NewArtifact) -> Result<ArtifactDescriptor, ArtifactError> {
         self.store.create(&self.context, artifact).await
     }
