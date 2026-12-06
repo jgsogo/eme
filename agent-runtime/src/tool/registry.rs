@@ -100,6 +100,18 @@ impl ToolRegistry {
         self.tools.get(name).map(|tool| tool.definition.clone())
     }
 
+    fn access_for_context(&self, context: &ToolContext) -> Option<ArtifactAccess> {
+        let principal_id = context.user_id.clone()?;
+        Some(ArtifactAccess::new(
+            Arc::clone(&self.artifact_store),
+            ArtifactAccessContext {
+                principal_id,
+                conversation_id: context.conversation_id.clone(),
+                run_id: context.run_id,
+            },
+        ))
+    }
+
     /// Returns the definitions of all registered tools.
     pub fn definitions(&self) -> Vec<ToolDefinition> {
         let mut definitions = self
@@ -141,6 +153,10 @@ fn artifact_inspect_definition() -> ToolDefinition {
 impl ToolDispatcher for ToolRegistry {
     fn definition(&self, name: &str) -> Option<ToolDefinition> {
         self.definition(name)
+    }
+
+    fn artifact_access(&self, context: &ToolContext) -> Option<ArtifactAccess> {
+        self.access_for_context(context)
     }
 
     fn timeout(&self, name: &str) -> Option<std::time::Duration> {
@@ -213,16 +229,7 @@ impl ToolDispatcher for ToolRegistry {
         }
 
         let mut tool_context = context.clone();
-        tool_context.artifacts = tool_context.user_id.clone().map(|principal_id| {
-            ArtifactAccess::new(
-                Arc::clone(&self.artifact_store),
-                ArtifactAccessContext {
-                    principal_id,
-                    conversation_id: tool_context.conversation_id.clone(),
-                    run_id: tool_context.run_id,
-                },
-            )
-        });
+        tool_context.artifacts = self.access_for_context(context);
 
         tool.implementation.execute(&tool_context, arguments).await
     }

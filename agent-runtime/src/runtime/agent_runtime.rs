@@ -41,29 +41,41 @@ async fn artifact_context(access: Option<&ArtifactAccess>, messages: &[Message])
         let Ok(value) = serde_json::from_str::<serde_json::Value>(content) else {
             continue;
         };
-        let Some(reference_value) = value
+        let mut references = Vec::new();
+        if let Some(reference) = value
             .get("artifact")
             .and_then(|artifact| artifact.get("reference"))
-        else {
-            continue;
-        };
-        let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value.clone()) else {
-            continue;
-        };
-        if !seen.insert(reference.id) {
-            continue;
+        {
+            references.push(reference.clone());
         }
-
-        if let Ok(mut descriptor) = access.describe(&reference).await {
-            descriptor.description = descriptor
-                .description
-                .chars()
-                .take(MAX_ARTIFACT_DESCRIPTION_CHARS)
-                .collect();
-            descriptors.push(descriptor);
-            if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS {
-                break;
+        if let Some(delegated) = value.get("artifacts").and_then(serde_json::Value::as_array) {
+            references.extend(
+                delegated
+                    .iter()
+                    .filter_map(|artifact| artifact.get("reference").cloned()),
+            );
+        }
+        for reference_value in references {
+            let Ok(reference) = serde_json::from_value::<ArtifactRef>(reference_value) else {
+                continue;
+            };
+            if !seen.insert(reference.id) {
+                continue;
             }
+            if let Ok(mut descriptor) = access.describe(&reference).await {
+                descriptor.description = descriptor
+                    .description
+                    .chars()
+                    .take(MAX_ARTIFACT_DESCRIPTION_CHARS)
+                    .collect();
+                descriptors.push(descriptor);
+                if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS {
+                    break;
+                }
+            }
+        }
+        if descriptors.len() == MAX_MODEL_ARTIFACT_DESCRIPTORS {
+            break;
         }
     }
 
@@ -644,6 +656,9 @@ impl AgentRuntime {
         context.run_id = Some(run_id);
         context.agent_id = Some(agent.id.clone());
         context.cancellation = Some(cancellation.clone());
+        if context.artifacts.is_none() {
+            context.artifacts = self.tools.artifact_access(&context);
+        }
         let deadline = self
             .timeout
             .map(|timeout| tokio::time::Instant::now() + timeout);
