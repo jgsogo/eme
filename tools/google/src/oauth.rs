@@ -150,14 +150,6 @@ fn token_set<T: TokenResponse>(token: &T) -> GoogleTokenSet {
     }
 }
 
-/// Verified account identity returned by Google's OpenID Connect user-info endpoint.
-#[derive(Debug, Clone, Deserialize)]
-pub struct GoogleUserInfo {
-    pub sub: String,
-    pub email: String,
-    pub email_verified: bool,
-}
-
 /// Resolve the Google account associated with an access token.
 pub async fn fetch_user_info(access_token: &str) -> Result<GoogleUserInfo, GoogleOAuthError> {
     let client = oauth2::reqwest::ClientBuilder::new()
