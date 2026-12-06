@@ -979,17 +979,20 @@ mod tests {
             conversation_id: None,
             run_id: Some(Uuid::from_u128(10)),
         };
-        let descriptor = store
-            .create(
-                &child,
-                new_artifact(ArtifactScope::Run {
-                    run_id: Uuid::from_u128(10),
-                }),
-            )
-            .await
-            .unwrap();
+        let mut source = new_artifact(ArtifactScope::Run {
+            run_id: Uuid::from_u128(10),
+        });
+        source.expires_at = Some(Utc::now() + chrono::Duration::seconds(60));
+        let descriptor = store.create(&child, source).await.unwrap();
         let parent = access();
         store.grant(&parent, &descriptor.reference).await.unwrap();
+        store.connection.lock().await.execute(
+            "UPDATE artifacts SET expires_at = ?1 WHERE id = ?2",
+            params![
+                (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
+                descriptor.reference.id.to_string()
+            ],
+        ).unwrap();
         let next_run = ArtifactAccessContext {
             run_id: Some(Uuid::from_u128(99)),
             ..parent.clone()
@@ -1006,6 +1009,7 @@ mod tests {
                 .await
                 .is_ok()
         );
+        assert_eq!(store.prune_expired(Utc::now()).await.unwrap(), 0);
         let other = ArtifactAccessContext {
             conversation_id: Some("other-conversation".into()),
             ..next_run.clone()
@@ -1027,6 +1031,7 @@ mod tests {
             store.get_delegated(&next_run, &descriptor.reference).await,
             Err(ArtifactError::NotFound)
         );
+        assert_eq!(store.prune_expired(Utc::now()).await.unwrap(), 1);
     }
 
     #[tokio::test]
