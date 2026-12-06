@@ -1,134 +1,20 @@
 //! Versioned model pricing and deterministic integer cost calculation.
 
-use std::collections::BTreeMap;
+mod cost_estimate;
+mod cost_origin;
+mod cost_status;
+mod model_pricing;
+mod pricing_error;
+
+pub use cost_estimate::CostEstimate;
+pub use cost_origin::CostOrigin;
+pub use cost_status::CostStatus;
+pub use model_pricing::ModelPricing;
+pub use pricing_error::PricingError;
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
 use crate::{ReportedCost, UsageRecord};
-
-const UNITS_PER_MILLION: u128 = 1_000_000;
-
-/// Rates are currency micro-units per one million resource units.
-/// A missing rate means that the dimension is not priced, not that it is free.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ModelPricing {
-    pub provider: String,
-    pub model: String,
-    pub version: String,
-    pub currency: String,
-    pub effective_from: DateTime<Utc>,
-    pub effective_until: Option<DateTime<Utc>>,
-    pub rates_per_million: BTreeMap<String, Option<u64>>,
-}
-
-impl ModelPricing {
-    pub fn applies_to(&self, usage: &UsageRecord) -> bool {
-        self.provider == usage.provider
-            && self.model == usage.model
-            && usage.occurred_at >= self.effective_from
-            && self
-                .effective_until
-                .is_none_or(|until| usage.occurred_at < until)
-    }
-
-    pub fn overlaps(&self, other: &Self) -> bool {
-        self.provider == other.provider
-            && self.model == other.model
-            && !self
-                .effective_until
-                .is_some_and(|until| until <= other.effective_from)
-            && !other
-                .effective_until
-                .is_some_and(|until| until <= self.effective_from)
-    }
-
-    pub fn validate(&self) -> Result<(), PricingError> {
-        if self.provider.trim().is_empty() || self.model.trim().is_empty() {
-            return Err(PricingError::EmptyModelIdentity);
-        }
-        if self.version.trim().is_empty() {
-            return Err(PricingError::EmptyVersion);
-        }
-        if self.currency.len() != 3 || !self.currency.bytes().all(|byte| byte.is_ascii_uppercase())
-        {
-            return Err(PricingError::InvalidCurrency);
-        }
-        if self
-            .effective_until
-            .is_some_and(|until| until <= self.effective_from)
-        {
-            return Err(PricingError::InvalidEffectiveRange);
-        }
-        if !self.rates_per_million.values().any(|rate| rate.is_some()) {
-            return Err(PricingError::NoRates);
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CostStatus {
-    Complete,
-    Partial,
-    Unavailable,
-}
-
-/// Explains where a monetary amount came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CostOrigin {
-    ProviderReported,
-    Calculated,
-    Estimated,
-}
-
-/// A reproducible cost calculation in integer currency micro-units.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CostEstimate {
-    pub amount_micros: u64,
-    pub currency: String,
-    pub pricing_version: String,
-    pub status: CostStatus,
-    pub origin: CostOrigin,
-    pub contains_estimated_usage: bool,
-}
-
-impl CostEstimate {
-    /// Converts provider-reported cost without replacing or mutating the raw record.
-    pub fn from_reported(cost: &ReportedCost) -> Self {
-        Self {
-            amount_micros: cost.amount_micros,
-            currency: cost.currency.clone(),
-            pricing_version: "provider".into(),
-            status: CostStatus::Complete,
-            origin: CostOrigin::ProviderReported,
-            contains_estimated_usage: false,
-        }
-    }
-}
-
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum PricingError {
-    #[error("pricing provider and model must not be empty")]
-    EmptyModelIdentity,
-    #[error("pricing version must not be empty")]
-    EmptyVersion,
-    #[error("currency must be a three-letter uppercase code")]
-    InvalidCurrency,
-    #[error("pricing effective_until must be later than effective_from")]
-    InvalidEffectiveRange,
-    #[error("pricing must define at least one billable rate")]
-    NoRates,
-    #[error("cost calculation overflowed the supported integer range")]
-    Overflow,
-    #[error("cached input or reasoning tokens exceed their parent token dimension")]
-    InconsistentUsage,
-    #[error("pricing does not apply to this usage record")]
-    PricingDoesNotApply,
-}
+use std::collections::BTreeMap;
 
 /// Calculates cost using one immutable pricing version. Unknown or unpriced
 /// dimensions make the result partial; estimated quantities remain marked.

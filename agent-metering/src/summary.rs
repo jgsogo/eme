@@ -1,43 +1,16 @@
 //! Aggregation of invocation-level usage into run-level accounting summaries.
 
+mod currency_cost_summary;
+mod dimension_usage_summary;
+mod usage_summary;
+
+pub use currency_cost_summary::CurrencyCostSummary;
+pub use dimension_usage_summary::DimensionUsageSummary;
+pub use usage_summary::UsageSummary;
+
 use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
-
 use crate::{CostEstimate, CostOrigin, CostStatus, ModelPricing, UsageRecord, calculate_cost};
-
-/// Totals for one normalized resource dimension.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DimensionUsageSummary {
-    pub reported: u64,
-    pub estimated: u64,
-    pub unavailable_invocations: u64,
-}
-
-/// Cost totals retain the source of every amount.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CurrencyCostSummary {
-    pub total_micros: u64,
-    pub provider_reported_micros: u64,
-    pub calculated_micros: u64,
-    pub estimated_micros: u64,
-    pub partial_invocations: u64,
-    pub unavailable_invocations: u64,
-}
-
-/// Run-level totals across all model invocations, retries, and fallbacks.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UsageSummary {
-    pub invocation_count: u64,
-    pub succeeded_count: u64,
-    pub failed_count: u64,
-    pub timed_out_count: u64,
-    pub cancelled_count: u64,
-    pub incomplete_invocations: u64,
-    pub unpriced_invocations: u64,
-    pub dimensions: BTreeMap<String, DimensionUsageSummary>,
-    pub costs: BTreeMap<String, CurrencyCostSummary>,
-}
 
 /// Aggregates records additively. Each invocation ID is expected to be unique;
 /// retries and fallback attempts are separate records and therefore counted.
