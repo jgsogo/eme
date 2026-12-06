@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use super::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
@@ -22,6 +22,7 @@ pub const DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES: usize = 1_048_576;
 #[derive(Debug, Clone)]
 pub struct InMemoryArtifactStore {
     artifacts: Arc<RwLock<HashMap<ArtifactId, Artifact>>>,
+    delegations: Arc<RwLock<HashMap<(String, String, ArtifactId), Option<DateTime<Utc>>>>>,
     max_payload_bytes: usize,
 }
 
@@ -29,6 +30,7 @@ impl Default for InMemoryArtifactStore {
     fn default() -> Self {
         Self {
             artifacts: Arc::new(RwLock::new(HashMap::new())),
+            delegations: Arc::new(RwLock::new(HashMap::new())),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
         }
     }
@@ -69,6 +71,13 @@ impl InMemoryArtifactStore {
             Err(ArtifactError::InvalidScope)
         }
     }
+}
+
+fn validate_reference_identity(artifact: &Artifact, reference: &ArtifactRef) -> Result<(), ArtifactError> {
+    if reference.type_id != artifact.metadata.type_id { return Err(ArtifactError::TypeMismatch); }
+    if reference.schema_version != artifact.metadata.schema_version { return Err(ArtifactError::SchemaVersionMismatch); }
+    if reference.revision != artifact.metadata.revision { return Err(ArtifactError::RevisionMismatch); }
+    Ok(())
 }
 
 #[async_trait]
@@ -207,6 +216,40 @@ impl ArtifactStore for InMemoryArtifactStore {
         }
 
         Ok(artifact.descriptor())
+    }
+
+    async fn grant(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<ArtifactDescriptor, ArtifactError> {
+        let conversation_id = access.conversation_id.as_deref().filter(|v| !v.trim().is_empty()).ok_or(ArtifactError::InvalidScope)?;
+        if access.principal_id.trim().is_empty() { return Err(ArtifactError::InvalidMetadata("principal_id must not be empty".into())); }
+        let artifacts = self.artifacts.read().map_err(|_| ArtifactError::StoreUnavailable)?;
+        let artifact = artifacts.get(&reference.id).ok_or(ArtifactError::NotFound)?;
+        if artifact.metadata.owner_id != access.principal_id { return Err(ArtifactError::AccessDenied); }
+        validate_reference_identity(artifact, reference)?;
+        if artifact.metadata.expires_at.as_ref().is_some_and(|expiry| expiry <= &Utc::now()) { return Err(ArtifactError::Expired); }
+        let descriptor = artifact.descriptor();
+        let expires_at = artifact.metadata.expires_at.clone();
+        drop(artifacts);
+        self.delegations.write().map_err(|_| ArtifactError::StoreUnavailable)?
+            .insert((access.principal_id.clone(), conversation_id.to_owned(), reference.id), expires_at);
+        Ok(descriptor)
+    }
+
+    async fn get_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<Artifact, ArtifactError> {
+        let conversation_id = access.conversation_id.as_deref().ok_or(ArtifactError::NotFound)?;
+        let key = (access.principal_id.clone(), conversation_id.to_owned(), reference.id);
+        let delegations = self.delegations.read().map_err(|_| ArtifactError::StoreUnavailable)?;
+        let expiry = delegations.get(&key).ok_or(ArtifactError::NotFound)?;
+        if expiry.as_ref().is_some_and(|value| value <= &Utc::now()) { return Err(ArtifactError::Expired); }
+        let artifacts = self.artifacts.read().map_err(|_| ArtifactError::StoreUnavailable)?;
+        let artifact = artifacts.get(&reference.id).ok_or(ArtifactError::NotFound)?;
+        if artifact.metadata.owner_id != access.principal_id { return Err(ArtifactError::NotFound); }
+        if artifact.metadata.expires_at.as_ref().is_some_and(|value| value <= &Utc::now()) { return Err(ArtifactError::Expired); }
+        validate_reference_identity(artifact, reference)?;
+        Ok(artifact.clone())
+    }
+
+    async fn describe_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef) -> Result<ArtifactDescriptor, ArtifactError> {
+        self.get_delegated(access, reference).await.map(|artifact| artifact.descriptor())
     }
 }
 
@@ -385,6 +428,30 @@ mod tests {
                 .await,
             Err(ArtifactError::InvalidScope)
         );
+    }
+
+    #[tokio::test]
+    async fn delegated_artifacts_are_available_across_parent_runs_only_in_the_granted_conversation() {
+        let store = InMemoryArtifactStore::new();
+        let child = ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: None,
+            run_id: Some(Uuid::from_u128(10)),
+        };
+        let descriptor = store.create(&child, new_artifact(ArtifactScope::Run { run_id: Uuid::from_u128(10) })).await.unwrap();
+        let parent = ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: Some("parent-conversation".into()),
+            run_id: Some(Uuid::from_u128(20)),
+        };
+        store.grant(&parent, &descriptor.reference).await.unwrap();
+        let next_run = ArtifactAccessContext { run_id: Some(Uuid::from_u128(21)), ..parent.clone() };
+        assert!(store.get_delegated(&next_run, &descriptor.reference).await.is_ok());
+        assert!(store.describe_delegated(&next_run, &descriptor.reference).await.is_ok());
+        let other_conversation = ArtifactAccessContext { conversation_id: Some("other".into()), ..next_run.clone() };
+        assert_eq!(store.get_delegated(&other_conversation, &descriptor.reference).await, Err(ArtifactError::NotFound));
+        let other_user = ArtifactAccessContext { principal_id: "user-2".into(), ..next_run };
+        assert_eq!(store.get_delegated(&other_user, &descriptor.reference).await, Err(ArtifactError::NotFound));
     }
 
     #[tokio::test]
