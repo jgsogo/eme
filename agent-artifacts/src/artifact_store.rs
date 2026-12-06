@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 
 use super::{
-    Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactRef, NewArtifact,
+    Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactPage,
+    ArtifactPageQuery, ArtifactRef, ArtifactScope, NewArtifact,
 };
 
 /// Storage contract used by the runtime. Implementations must enforce access
@@ -28,6 +29,14 @@ pub trait ArtifactStore: Send + Sync {
         access: &ArtifactAccessContext,
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError>;
+
+    /// List payload-free descriptors in one explicitly authorized scope.
+    async fn list_scope(
+        &self,
+        access: &ArtifactAccessContext,
+        scope: &ArtifactScope,
+        query: &ArtifactPageQuery,
+    ) -> Result<ArtifactPage, ArtifactError>;
 
     /// Grant read-only access to an exact artifact revision in the current
     /// recipient conversation. The source artifact's own expiry is preserved.

@@ -10,7 +10,8 @@ use chrono::{DateTime, Utc};
 
 use super::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, ArtifactValidation, NewArtifact,
+    ArtifactMetadata, ArtifactPage, ArtifactPageQuery, ArtifactRef, ArtifactScope, ArtifactStore,
+    NewArtifact,
 };
 
 pub const DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES: usize = 1_048_576;
@@ -227,6 +228,105 @@ impl ArtifactStore for InMemoryArtifactStore {
         Ok(artifact.descriptor())
     }
 
+    async fn list_scope(
+        &self,
+        access: &ArtifactAccessContext,
+        scope: &ArtifactScope,
+        query: &ArtifactPageQuery,
+    ) -> Result<ArtifactPage, ArtifactError> {
+        Self::validate_scope(access, scope)?;
+        query.validate()?;
+        let now = Utc::now();
+        let artifacts = self
+            .artifacts
+            .read()
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let delegations = self
+            .delegations
+            .read()
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let mut matches = artifacts
+            .values()
+            .filter(|artifact| artifact.metadata.owner_id == access.principal_id)
+            .filter(|artifact| {
+                let in_scope = match (&artifact.metadata.scope, scope) {
+                    (ArtifactScope::Run { run_id: left }, ArtifactScope::Run { run_id: right }) => {
+                        left == right
+                    }
+                    (
+                        ArtifactScope::Conversation {
+                            conversation_id: left,
+                        },
+                        ArtifactScope::Conversation {
+                            conversation_id: right,
+                        },
+                    ) => left == right,
+                    _ => false,
+                };
+                let delegated = match scope {
+                    ArtifactScope::Conversation { conversation_id } => delegations
+                        .get(&(
+                            access.principal_id.clone(),
+                            conversation_id.clone(),
+                            artifact.id,
+                        ))
+                        .is_some_and(|expiry| expiry.as_ref().is_none_or(|expiry| expiry > &now)),
+                    ArtifactScope::Run { .. } => false,
+                };
+                in_scope || delegated
+            })
+            .filter(|artifact| {
+                artifact
+                    .metadata
+                    .expires_at
+                    .as_ref()
+                    .is_none_or(|expiry| expiry > &now)
+            })
+            .filter(|artifact| {
+                query
+                    .type_id
+                    .as_ref()
+                    .is_none_or(|type_id| &artifact.metadata.type_id == type_id)
+            })
+            .filter(|artifact| {
+                query
+                    .created_after
+                    .as_ref()
+                    .is_none_or(|after| &artifact.metadata.created_at >= after)
+            })
+            .filter(|artifact| {
+                query
+                    .created_before
+                    .as_ref()
+                    .is_none_or(|before| &artifact.metadata.created_at < before)
+            })
+            .filter(|artifact| match &query.after {
+                Some(position) => {
+                    artifact.metadata.created_at < position.created_at
+                        || (artifact.metadata.created_at == position.created_at
+                            && artifact.id.to_string() < position.artifact_id.to_string())
+                }
+                None => true,
+            })
+            .collect::<Vec<_>>();
+        matches.sort_by(|left, right| {
+            right
+                .metadata
+                .created_at
+                .cmp(&left.metadata.created_at)
+                .then_with(|| right.id.to_string().cmp(&left.id.to_string()))
+        });
+        let has_more = matches.len() > query.limit;
+        matches.truncate(query.limit);
+        Ok(ArtifactPage {
+            artifacts: matches
+                .into_iter()
+                .map(|artifact| artifact.descriptor())
+                .collect(),
+            has_more,
+        })
+    }
+
     async fn grant(
         &self,
         access: &ArtifactAccessContext,
@@ -261,11 +361,8 @@ impl ArtifactStore for InMemoryArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        let mut descriptor = artifact.descriptor();
-        descriptor.expires_at = None;
-        // A grant retains the source artifact for the recipient conversation's
-        // lifetime, even after the source run's ordinary TTL elapses.
-        let expires_at = None;
+        let descriptor = artifact.descriptor();
+        let expires_at = artifact.metadata.expires_at.clone();
         drop(artifacts);
         self.delegations
             .write()
@@ -313,8 +410,14 @@ impl ArtifactStore for InMemoryArtifactStore {
         if artifact.metadata.owner_id != access.principal_id {
             return Err(ArtifactError::NotFound);
         }
-        // The active conversation grant is the retention authority here.
-        // The source artifact's original expiry still applies to direct reads.
+        if artifact
+            .metadata
+            .expires_at
+            .as_ref()
+            .is_some_and(|value| value <= &Utc::now())
+        {
+            return Err(ArtifactError::Expired);
+        }
         validate_reference_identity(artifact, reference)?;
         Ok(artifact.clone())
     }
@@ -324,10 +427,9 @@ impl ArtifactStore for InMemoryArtifactStore {
         access: &ArtifactAccessContext,
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError> {
-        let artifact = self.get_delegated(access, reference).await?;
-        let mut descriptor = artifact.descriptor();
-        descriptor.expires_at = None;
-        Ok(descriptor)
+        self.get_delegated(access, reference)
+            .await
+            .map(|artifact| artifact.descriptor())
     }
 
     async fn revoke(
@@ -354,6 +456,7 @@ impl ArtifactStore for InMemoryArtifactStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ArtifactPagePosition, ArtifactValidation};
     use chrono::Duration;
     use uuid::Uuid;
 
@@ -529,6 +632,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn scope_discovery_uses_stable_keyset_pages_and_includes_delegated_artifacts() {
+        let store = InMemoryArtifactStore::new();
+        let parent = access();
+        let scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        };
+        for _ in 0..3 {
+            store
+                .create(&parent, new_artifact(scope.clone()))
+                .await
+                .unwrap();
+        }
+        let child = ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: None,
+            run_id: Some(Uuid::from_u128(77)),
+        };
+        let delegated = store
+            .create(
+                &child,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(77),
+                }),
+            )
+            .await
+            .unwrap();
+        store.grant(&parent, &delegated.reference).await.unwrap();
+
+        let query = ArtifactPageQuery {
+            limit: 2,
+            type_id: None,
+            created_after: None,
+            created_before: None,
+            after: None,
+        };
+        let first = store.list_scope(&parent, &scope, &query).await.unwrap();
+        assert_eq!(first.artifacts.len(), 2);
+        assert!(first.has_more);
+        let last = first.artifacts.last().unwrap();
+        let next = ArtifactPageQuery {
+            after: Some(ArtifactPagePosition {
+                created_at: last.created_at,
+                artifact_id: last.reference.id,
+            }),
+            ..query.clone()
+        };
+        let second = store.list_scope(&parent, &scope, &next).await.unwrap();
+        assert_eq!(second.artifacts.len(), 2);
+        assert!(!second.has_more);
+        let ids = first
+            .artifacts
+            .iter()
+            .chain(&second.artifacts)
+            .map(|descriptor| descriptor.reference.id)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), 4);
+        assert!(ids.contains(&delegated.reference.id));
+    }
+
     async fn delegated_artifacts_are_available_across_parent_runs_only_in_the_granted_conversation()
     {
         let store = InMemoryArtifactStore::new();
@@ -552,14 +714,6 @@ mod tests {
             run_id: Some(Uuid::from_u128(20)),
         };
         store.grant(&parent, &descriptor.reference).await.unwrap();
-        {
-            let mut artifacts = store.artifacts.write().unwrap();
-            artifacts
-                .get_mut(&descriptor.reference.id)
-                .unwrap()
-                .metadata
-                .expires_at = Some(Utc::now() - Duration::seconds(1));
-        }
         let next_run = ArtifactAccessContext {
             run_id: Some(Uuid::from_u128(21)),
             ..parent.clone()

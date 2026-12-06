@@ -14,11 +14,19 @@ pub use update_conversation_request::UpdateConversationRequest;
 
 use std::{str::FromStr, sync::Arc};
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
     web::{self, Data, Json, Path},
 };
-use agent_artifacts::{ArtifactAccessContext, ArtifactScope};
+use agent_artifacts::{
+    ArtifactAccessContext, ArtifactDescriptor, ArtifactPagePosition, ArtifactPageQuery,
+    ArtifactScope, ArtifactStore, MAX_ARTIFACT_PAGE_SIZE,
+};
 use agent_runtime::{Message, ToolContext};
 use agent_service::{FamilyService, FamilyServiceError, RunManager, RunStatus, SubmitRunError};
 use agent_storage::{
@@ -416,11 +424,243 @@ async fn list_conversation_artifacts(
         conversation_id: Some(id.to_string()),
         run_id: None,
     };
-    match artifacts.list_scope(&access, &scope).await {
-        Ok(descriptors) => HttpResponse::Ok().json(descriptors),
+    let query = ArtifactPageQuery {
+        limit: MAX_ARTIFACT_PAGE_SIZE,
+        type_id: None,
+        created_after: None,
+        created_before: None,
+        after: None,
+    };
+    match artifacts.list_scope(&access, &scope, &query).await {
+        Ok(page) => HttpResponse::Ok().json(page.artifacts),
         Err(error) => {
             tracing::error!(conversation_id = %id, %error, "failed to list conversation artifacts");
             HttpResponse::InternalServerError().finish()
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ArtifactDiscoveryQueryParams {
+    limit: Option<usize>,
+    cursor: Option<String>,
+    #[serde(rename = "type")]
+    type_id: Option<String>,
+    created_after: Option<String>,
+    created_before: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ArtifactDiscoveryCursor {
+    version: u8,
+    principal_fingerprint: String,
+    conversation_id: String,
+    type_id: Option<String>,
+    created_after: Option<DateTime<Utc>>,
+    created_before: Option<DateTime<Utc>>,
+    position: ArtifactPagePosition,
+}
+
+#[derive(Serialize)]
+struct ArtifactDiscoveryPageResponse {
+    artifacts: Vec<ArtifactDescriptor>,
+    next_cursor: Option<String>,
+}
+
+fn parse_artifact_time(
+    value: Option<&str>,
+    parameter: &str,
+) -> Result<Option<DateTime<Utc>>, HttpResponse> {
+    value
+        .map(|value| {
+            DateTime::parse_from_rfc3339(value)
+                .map(|value| value.with_timezone(&Utc))
+                .map_err(|_| {
+                    HttpResponse::BadRequest()
+                        .body(format!("{parameter} must be an RFC 3339 timestamp"))
+                })
+        })
+        .transpose()
+}
+
+fn artifact_principal_fingerprint(principal_id: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(principal_id.as_bytes()))
+}
+
+fn decode_artifact_cursor(
+    encoded: &str,
+    principal_id: &str,
+    conversation_id: &str,
+    type_id: &Option<String>,
+    created_after: &Option<DateTime<Utc>>,
+    created_before: &Option<DateTime<Utc>>,
+) -> Result<ArtifactPagePosition, HttpResponse> {
+    if encoded.len() > 2048 {
+        return Err(HttpResponse::BadRequest().body("artifact cursor is too long"));
+    }
+    let bytes = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|_| HttpResponse::BadRequest().body("invalid artifact cursor"))?;
+    let cursor: ArtifactDiscoveryCursor = serde_json::from_slice(&bytes)
+        .map_err(|_| HttpResponse::BadRequest().body("invalid artifact cursor"))?;
+    if cursor.version != 1
+        || cursor.principal_fingerprint != artifact_principal_fingerprint(principal_id)
+        || cursor.conversation_id != conversation_id
+        || &cursor.type_id != type_id
+        || &cursor.created_after != created_after
+        || &cursor.created_before != created_before
+    {
+        return Err(HttpResponse::BadRequest().body("artifact cursor does not match this query"));
+    }
+    Ok(cursor.position)
+}
+
+fn encode_artifact_cursor(cursor: &ArtifactDiscoveryCursor) -> Result<String, HttpResponse> {
+    let bytes =
+        serde_json::to_vec(cursor).map_err(|_| HttpResponse::InternalServerError().finish())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+#[get("/{conversation_id}/artifacts")]
+async fn list_conversation_artifacts_v2(
+    request: HttpRequest,
+    auth: Data<crate::auth::TelegramAuth>,
+    store: Data<Arc<SqliteConversationStore>>,
+    identities: Data<Arc<FileUserIdentityStore>>,
+    artifacts: Data<Arc<SqliteArtifactStore>>,
+    conversation_id: Path<String>,
+    params: web::Query<ArtifactDiscoveryQueryParams>,
+) -> impl Responder {
+    let owner = match authenticated_owner(&request, &auth) {
+        Ok(owner) => owner,
+        Err(response) => return response,
+    };
+    let id = match ConversationId::from_str(conversation_id.as_str()) {
+        Ok(id) => id,
+        Err(_) => return HttpResponse::BadRequest().body("invalid conversation identifier"),
+    };
+    match store.get(id) {
+        Ok(conversation) if conversation.owner == owner => {}
+        Ok(_) | Err(ConversationStoreError::NotFound(_)) => {
+            return HttpResponse::NotFound().finish();
+        }
+        Err(error) => return conversation_error(error),
+    }
+
+    let subject = match owner.strip_prefix("telegram:") {
+        Some(subject) if !subject.is_empty() => subject,
+        _ => return HttpResponse::Unauthorized().finish(),
+    };
+    let identity = match identities.find_identity("telegram", subject) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => return HttpResponse::Unauthorized().finish(),
+        Err(_) => return HttpResponse::InternalServerError().finish(),
+    };
+
+    let limit = params.limit.unwrap_or(50);
+    if !(1..=MAX_ARTIFACT_PAGE_SIZE).contains(&limit) {
+        return HttpResponse::BadRequest().body(format!(
+            "limit must be between 1 and {MAX_ARTIFACT_PAGE_SIZE}"
+        ));
+    }
+    let type_id = match params.type_id.as_deref() {
+        Some(value) => {
+            let value = value.trim();
+            if value.is_empty() || value.len() > 128 {
+                return HttpResponse::BadRequest().body("type must contain 1 to 128 bytes");
+            }
+            Some(value.to_owned())
+        }
+        None => None,
+    };
+    let created_after = match parse_artifact_time(params.created_after.as_deref(), "created_after")
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let created_before =
+        match parse_artifact_time(params.created_before.as_deref(), "created_before") {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
+    if created_after
+        .as_ref()
+        .zip(created_before.as_ref())
+        .is_some_and(|(after, before)| after >= before)
+    {
+        return HttpResponse::BadRequest()
+            .body("created_after must be earlier than created_before");
+    }
+
+    let principal_id = identity.user_id.to_string();
+    let conversation_id = id.to_string();
+    let after = match params.cursor.as_deref() {
+        Some(cursor) => match decode_artifact_cursor(
+            cursor,
+            &principal_id,
+            &conversation_id,
+            &type_id,
+            &created_after,
+            &created_before,
+        ) {
+            Ok(position) => Some(position),
+            Err(response) => return response,
+        },
+        None => None,
+    };
+    let query = ArtifactPageQuery {
+        limit,
+        type_id: type_id.clone(),
+        created_after,
+        created_before,
+        after,
+    };
+    let scope = ArtifactScope::Conversation {
+        conversation_id: conversation_id.clone(),
+    };
+    let access = ArtifactAccessContext {
+        principal_id: principal_id.clone(),
+        conversation_id: Some(conversation_id.clone()),
+        run_id: None,
+    };
+    match artifacts.list_scope(&access, &scope, &query).await {
+        Ok(page) => {
+            let next_cursor = if page.has_more {
+                let Some(last) = page.artifacts.last() else {
+                    return HttpResponse::InternalServerError().finish();
+                };
+                let cursor = ArtifactDiscoveryCursor {
+                    version: 1,
+                    principal_fingerprint: artifact_principal_fingerprint(&principal_id),
+                    conversation_id,
+                    type_id,
+                    created_after: query.created_after,
+                    created_before: query.created_before,
+                    position: ArtifactPagePosition {
+                        created_at: last.created_at,
+                        artifact_id: last.reference.id,
+                    },
+                };
+                match encode_artifact_cursor(&cursor) {
+                    Ok(cursor) => Some(cursor),
+                    Err(response) => return response,
+                }
+            } else {
+                None
+            };
+            HttpResponse::Ok().json(ArtifactDiscoveryPageResponse {
+                artifacts: page.artifacts,
+                next_cursor,
+            })
+        }
+        Err(error) => {
+            tracing::error!(conversation_id = %id, %error, "failed to list paginated conversation artifacts");
+            match error {
+                agent_artifacts::ArtifactError::InvalidMetadata(message) => {
+                    HttpResponse::BadRequest().body(message)
+                }
+                _ => HttpResponse::InternalServerError().finish(),
+            }
         }
     }
 }
@@ -736,6 +976,10 @@ async fn continue_conversation(
             HttpResponse::InternalServerError().body("could not persist run")
         }
     }
+}
+
+pub fn conversation_artifacts_v2_api() -> Scope {
+    web::scope("/v2/conversations").service(list_conversation_artifacts_v2)
 }
 
 pub fn conversations_api() -> Scope {
@@ -1303,6 +1547,275 @@ mod artifact_lifecycle_tests {
                 .await
                 .is_ok()
         );
+
+        drop(app);
+        drop(artifacts);
+        drop(conversations);
+        drop(identities);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}
+
+#[cfg(test)]
+mod artifact_discovery_v2_tests {
+    use std::{env, sync::Arc};
+
+    use actix_web::{
+        App,
+        http::{StatusCode, header},
+        test, web,
+    };
+    use agent_artifacts::{
+        ArtifactAccessContext, ArtifactProvenance, ArtifactScope, ArtifactStore,
+        ArtifactValidation, NewArtifact,
+    };
+    use agent_storage::{
+        FileUserIdentityStore, SqliteArtifactStore, SqliteConversationStore, UserIdentityStore,
+    };
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::conversation_artifacts_v2_api;
+
+    #[actix_web::test]
+    async fn paginates_payload_free_artifacts_and_binds_cursors_to_the_conversation() {
+        let directory = env::temp_dir().join(format!("eme-artifact-v2-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).expect("create artifact discovery test directory");
+        let conversations = Arc::new(
+            SqliteConversationStore::open(directory.join("conversations.sqlite")).unwrap(),
+        );
+        let identities =
+            Arc::new(FileUserIdentityStore::open(directory.join("users.json")).unwrap());
+        let (user, _) = identities
+            .resolve_or_create("telegram", "42", None)
+            .unwrap();
+        let conversation = conversations.create("telegram:42", "assistant").unwrap();
+        let other_conversation = conversations.create("telegram:42", "assistant").unwrap();
+        let artifacts =
+            Arc::new(SqliteArtifactStore::open(directory.join("artifacts.sqlite")).unwrap());
+        let scope = ArtifactScope::Conversation {
+            conversation_id: conversation.id.to_string(),
+        };
+        let access = ArtifactAccessContext {
+            principal_id: user.id.to_string(),
+            conversation_id: Some(conversation.id.to_string()),
+            run_id: None,
+        };
+        for index in 0..3 {
+            artifacts
+                .create(
+                    &access,
+                    NewArtifact {
+                        type_id: "test.result".into(),
+                        schema_version: 1,
+                        description: format!("Saved result {index}"),
+                        scope: scope.clone(),
+                        provenance: ArtifactProvenance {
+                            source: "test".into(),
+                            run_id: None,
+                            parents: Vec::new(),
+                        },
+                        validation: ArtifactValidation::Validated,
+                        expires_at: None,
+                        value: json!({"private_payload": format!("secret-{index}")}),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let expired = NewArtifact {
+            type_id: "test.result".into(),
+            schema_version: 1,
+            description: "Expired result".into(),
+            scope: scope.clone(),
+            provenance: ArtifactProvenance {
+                source: "test".into(),
+                run_id: None,
+                parents: Vec::new(),
+            },
+            validation: ArtifactValidation::Validated,
+            expires_at: Some(chrono::Utc::now() - chrono::Duration::seconds(1)),
+            value: json!({"expired_secret": true}),
+        };
+        artifacts.create(&access, expired).await.unwrap();
+
+        let child_access = ArtifactAccessContext {
+            principal_id: user.id.to_string(),
+            conversation_id: None,
+            run_id: Some(Uuid::from_u128(77)),
+        };
+        let child_artifact = artifacts
+            .create(
+                &child_access,
+                NewArtifact {
+                    type_id: "test.result".into(),
+                    schema_version: 1,
+                    description: "Delegated child result".into(),
+                    scope: ArtifactScope::Run {
+                        run_id: Uuid::from_u128(77),
+                    },
+                    provenance: ArtifactProvenance {
+                        source: "child".into(),
+                        run_id: Some(Uuid::from_u128(77)),
+                        parents: Vec::new(),
+                    },
+                    validation: ArtifactValidation::Validated,
+                    expires_at: None,
+                    value: json!({"private_payload": "delegated-secret"}),
+                },
+            )
+            .await
+            .unwrap();
+        artifacts
+            .grant(&access, &child_artifact.reference)
+            .await
+            .unwrap();
+
+        let auth = Arc::new(crate::auth::TelegramAuth::new(None, false));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::from(Arc::clone(&auth)))
+                .app_data(web::Data::new(Arc::clone(&conversations)))
+                .app_data(web::Data::new(Arc::clone(&identities)))
+                .app_data(web::Data::new(Arc::clone(&artifacts)))
+                .service(crate::auth::auth_api())
+                .service(conversation_artifacts_v2_api()),
+        )
+        .await;
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/auth/telegram/start")
+                .to_request(),
+        )
+        .await;
+        let login: Value = test::read_body_json(response).await;
+        let token = login["token"].as_str().unwrap();
+        assert!(auth.complete_login(token, 42, None, identities.as_ref()));
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/auth/telegram/status")
+                .set_json(json!({"token": token}))
+                .to_request(),
+        )
+        .await;
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+
+        let first = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?limit=2",
+                    conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(first.status(), StatusCode::OK);
+        let first: Value = test::read_body_json(first).await;
+        assert_eq!(first["artifacts"].as_array().unwrap().len(), 2);
+        let cursor = first["next_cursor"].as_str().unwrap();
+
+        let second = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?limit=2&cursor={cursor}",
+                    conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(second.status(), StatusCode::OK);
+        let second: Value = test::read_body_json(second).await;
+        assert_eq!(second["artifacts"].as_array().unwrap().len(), 2);
+        assert!(second["next_cursor"].is_null());
+        let all = first["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(second["artifacts"].as_array().unwrap())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(all.len(), 4);
+        let ids = all
+            .iter()
+            .map(|item| item["reference"]["id"].as_str().unwrap())
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), 4);
+        assert!(
+            all.iter()
+                .any(|item| item["description"] == "Delegated child result")
+        );
+        let serialized = serde_json::to_string(&all).unwrap();
+        assert!(!serialized.contains("private_payload"));
+        assert!(!serialized.contains("delegated-secret"));
+        assert!(!serialized.contains("expired_secret"));
+
+        let reused = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?limit=2&cursor={cursor}",
+                    other_conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(reused.status(), StatusCode::BAD_REQUEST);
+
+        let invalid_cursor = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?cursor=not-a-valid-cursor",
+                    conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(invalid_cursor.status(), StatusCode::BAD_REQUEST);
+
+        let mismatched_filters = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?limit=2&cursor={cursor}&type=another.type",
+                    conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(mismatched_filters.status(), StatusCode::BAD_REQUEST);
+
+        let invalid_limit = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!(
+                    "/v2/conversations/{}/artifacts?limit=0",
+                    conversation.id
+                ))
+                .insert_header((header::COOKIE, cookie))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(invalid_limit.status(), StatusCode::BAD_REQUEST);
 
         drop(app);
         drop(artifacts);

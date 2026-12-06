@@ -406,6 +406,7 @@ async fn main() -> Result<()> {
             .service(agent_server::google_integrations_api())
             .service(agent_server::media_api())
             .service(agent_server::conversations_api())
+            .service(agent_server::conversation_artifacts_v2_api())
             .service(agent_server::families_api())
             .service(agent_server::notes_api())
             .service(agent_server::books_api())

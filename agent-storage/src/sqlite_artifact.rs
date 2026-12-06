@@ -4,11 +4,11 @@ use std::{path::Path, sync::Arc};
 
 use agent_artifacts::{
     Artifact, ArtifactAccessContext, ArtifactDescriptor, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactRef, ArtifactScope, ArtifactStore, ArtifactValidation,
-    DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact, TEMPORAL_UNKNOWN_SENTINEL,
+    ArtifactMetadata, ArtifactPage, ArtifactPageQuery, ArtifactRef, ArtifactScope, ArtifactStore,
+    ArtifactValidation, DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES, NewArtifact, TEMPORAL_UNKNOWN_SENTINEL,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Mutex;
@@ -113,21 +113,16 @@ impl SqliteArtifactStore {
         let transaction = connection
             .transaction()
             .map_err(|_| ArtifactError::StoreUnavailable)?;
-        let now_text = now.to_rfc3339();
+        let now_text = now.to_rfc3339_opts(SecondsFormat::Nanos, true);
         transaction.execute(
-            "DELETE FROM artifact_delegations WHERE expires_at IS NOT NULL AND expires_at <= ?1",
+            "DELETE FROM artifact_delegations
+             WHERE (expires_at IS NOT NULL AND expires_at <= ?1)
+                OR artifact_id IN (SELECT id FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?1)",
             [&now_text],
         ).map_err(|_| ArtifactError::StoreUnavailable)?;
         let deleted = transaction
             .execute(
-                "DELETE FROM artifacts
-                 WHERE expires_at IS NOT NULL AND expires_at <= ?1
-                   AND NOT EXISTS (
-                       SELECT 1 FROM artifact_delegations g
-                       WHERE g.owner_id = artifacts.owner_id
-                         AND g.artifact_id = artifacts.id
-                         AND (g.expires_at IS NULL OR g.expires_at > ?1)
-                   )",
+                "DELETE FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?1",
                 [&now_text],
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -201,51 +196,6 @@ impl SqliteArtifactStore {
         Ok(artifacts)
     }
 
-    /// List payload-free descriptors for one authorized artifact scope.
-    ///
-    /// This is intended for discovery, not payload retrieval: callers must still
-    /// resolve a selected reference through `get` or `describe`, which repeats
-    /// the normal authorization and expiry checks. Expired artifacts are omitted.
-    pub async fn list_scope(
-        &self,
-        access: &ArtifactAccessContext,
-        scope: &ArtifactScope,
-    ) -> Result<Vec<ArtifactDescriptor>, ArtifactError> {
-        if access.principal_id.trim().is_empty() {
-            return Err(ArtifactError::InvalidMetadata(
-                "principal_id must not be empty".into(),
-            ));
-        }
-        let (kind, id) = scope_parts(scope);
-        if id.trim().is_empty() || !scope_is_authorized(access, kind, &id) {
-            return Err(ArtifactError::InvalidScope);
-        }
-
-        let connection = self.connection.lock().await;
-        let mut statement = connection
-            .prepare(
-                "SELECT descriptor_json FROM artifacts
-                 WHERE owner_id = ?1
-                   AND scope_kind = ?2
-                   AND scope_id = ?3
-                   AND (expires_at IS NULL OR expires_at > ?4)
-                 ORDER BY created_at DESC
-                 LIMIT 100",
-            )
-            .map_err(|_| ArtifactError::StoreUnavailable)?;
-        let rows = statement
-            .query_map(
-                params![access.principal_id, kind, id, Utc::now().to_rfc3339()],
-                |row| row.get::<_, String>(0),
-            )
-            .map_err(|_| ArtifactError::StoreUnavailable)?;
-        rows.map(|row| {
-            let json = row.map_err(|_| ArtifactError::StoreUnavailable)?;
-            serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)
-        })
-        .collect()
-    }
-
     /// Open or create an artifact database at the supplied path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
         let mut connection = Connection::open(path).map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -280,6 +230,12 @@ impl SqliteArtifactStore {
         connection
             .execute_batch(include_str!("../migrations/0016_artifact_delegations.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
+        connection
+            .execute_batch(include_str!(
+                "../migrations/0017_artifact_discovery_index.sql"
+            ))
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        migrate_artifact_discovery_timestamps(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
@@ -300,6 +256,12 @@ impl SqliteArtifactStore {
         connection
             .execute_batch(include_str!("../migrations/0016_artifact_delegations.sql"))
             .map_err(|_| ArtifactError::StoreUnavailable)?;
+        connection
+            .execute_batch(include_str!(
+                "../migrations/0017_artifact_discovery_index.sql"
+            ))
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        migrate_artifact_discovery_timestamps(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             max_payload_bytes: DEFAULT_MAX_ARTIFACT_PAYLOAD_BYTES,
@@ -525,6 +487,68 @@ fn migrate_temporal_datetime_artifacts(
     Ok(migrated)
 }
 
+fn migrate_artifact_discovery_timestamps(connection: &mut Connection) -> Result<(), ArtifactError> {
+    let applied = connection
+        .query_row(
+            "SELECT 1 FROM artifact_migrations WHERE migration_id = ?1",
+            ["0017_artifact_discovery_index"],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(|_| ArtifactError::StoreUnavailable)?
+        .is_some();
+    if applied {
+        return Ok(());
+    }
+
+    let transaction = connection
+        .transaction()
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    let rows = {
+        let mut statement = transaction
+            .prepare("SELECT id, created_at, expires_at FROM artifacts")
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| ArtifactError::StoreUnavailable)?
+    };
+    for (id, created_at, expires_at) in rows {
+        let normalized_created_at = DateTime::parse_from_rfc3339(&created_at)
+            .map_err(|_| ArtifactError::StoreUnavailable)?
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(SecondsFormat::Nanos, true);
+        let normalized_expiry = expires_at
+            .as_deref()
+            .map(parse_expiry)
+            .transpose()?
+            .map(|value| value.to_rfc3339_opts(SecondsFormat::Nanos, true));
+        transaction
+            .execute(
+                "UPDATE artifacts SET created_at = ?1, expires_at = ?2 WHERE id = ?3",
+                params![normalized_created_at, normalized_expiry, id],
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+    }
+    transaction
+        .execute(
+            "INSERT INTO artifact_migrations (migration_id, applied_at) VALUES (?1, ?2)",
+            params!["0017_artifact_discovery_index", Utc::now().to_rfc3339()],
+        )
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    transaction
+        .commit()
+        .map_err(|_| ArtifactError::StoreUnavailable)?;
+    Ok(())
+}
+
 fn scope_parts(scope: &ArtifactScope) -> (&'static str, String) {
     match scope {
         ArtifactScope::Run { run_id } => ("run", run_id.to_string()),
@@ -601,6 +625,100 @@ fn parse_expiry(value: &str) -> Result<DateTime<Utc>, ArtifactError> {
 
 #[async_trait]
 impl ArtifactStore for SqliteArtifactStore {
+    async fn list_scope(
+        &self,
+        access: &ArtifactAccessContext,
+        scope: &ArtifactScope,
+        query: &ArtifactPageQuery,
+    ) -> Result<ArtifactPage, ArtifactError> {
+        if access.principal_id.trim().is_empty() {
+            return Err(ArtifactError::InvalidMetadata(
+                "principal_id must not be empty".into(),
+            ));
+        }
+        let (kind, id) = scope_parts(scope);
+        if id.trim().is_empty() || !scope_is_authorized(access, kind, &id) {
+            return Err(ArtifactError::InvalidScope);
+        }
+        query.validate()?;
+        let cursor_created_at = query.after.as_ref().map(|position| {
+            position
+                .created_at
+                .to_rfc3339_opts(SecondsFormat::Nanos, true)
+        });
+        let cursor_id = query
+            .after
+            .as_ref()
+            .map(|position| position.artifact_id.to_string());
+        let created_after = query
+            .created_after
+            .as_ref()
+            .map(|value| value.to_rfc3339_opts(SecondsFormat::Nanos, true));
+        let created_before = query
+            .created_before
+            .as_ref()
+            .map(|value| value.to_rfc3339_opts(SecondsFormat::Nanos, true));
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
+
+        let connection = self.connection.lock().await;
+        let mut statement = connection
+            .prepare(
+                "SELECT descriptor_json FROM artifacts
+             WHERE owner_id = ?1
+               AND (
+                    (scope_kind = ?2 AND scope_id = ?3)
+                    OR (
+                        ?2 = 'conversation'
+                        AND EXISTS (
+                            SELECT 1 FROM artifact_delegations g
+                            WHERE g.owner_id = ?1
+                              AND g.artifact_id = artifacts.id
+                              AND g.recipient_conversation_id = ?3
+                              AND (g.expires_at IS NULL OR g.expires_at > ?4)
+                        )
+                    )
+               )
+               AND (expires_at IS NULL OR expires_at > ?4)
+               AND (?5 IS NULL OR type_id = ?5)
+               AND (?6 IS NULL OR created_at >= ?6)
+               AND (?7 IS NULL OR created_at < ?7)
+               AND (?8 IS NULL OR created_at < ?8 OR (created_at = ?8 AND id < ?9))
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?10",
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let rows = statement
+            .query_map(
+                params![
+                    access.principal_id,
+                    kind,
+                    id,
+                    now,
+                    query.type_id,
+                    created_after,
+                    created_before,
+                    cursor_created_at,
+                    cursor_id,
+                    (query.limit + 1) as i64,
+                ],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let mut descriptors = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| ArtifactError::StoreUnavailable)?;
+        let has_more = descriptors.len() > query.limit;
+        descriptors.truncate(query.limit);
+        let artifacts = descriptors
+            .into_iter()
+            .map(|json| serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable))
+            .collect::<Result<Vec<ArtifactDescriptor>, ArtifactError>>()?;
+        Ok(ArtifactPage {
+            artifacts,
+            has_more,
+        })
+    }
+
     async fn create(
         &self,
         access: &ArtifactAccessContext,
@@ -651,10 +769,10 @@ impl ArtifactStore for SqliteArtifactStore {
                     artifact.metadata.type_id,
                     artifact.metadata.schema_version as i64,
                     artifact.metadata.revision as i64,
-                    artifact.metadata.created_at.to_rfc3339(),
+                    artifact.metadata.created_at.to_rfc3339_opts(SecondsFormat::Nanos, true),
                     descriptor_json,
                     artifact_json,
-                    artifact.metadata.expires_at.map(|value| value.to_rfc3339())
+                    artifact.metadata.expires_at.map(|value| value.to_rfc3339_opts(SecondsFormat::Nanos, true))
                 ],
             )
             .map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -821,16 +939,12 @@ impl ArtifactStore for SqliteArtifactStore {
         {
             return Err(ArtifactError::Expired);
         }
-        let mut descriptor = artifact.descriptor();
-        descriptor.expires_at = None;
-        // An active recipient-conversation grant retains the source artifact
-        // beyond its run-scoped TTL. The grant is removed with that conversation.
-        let grant_expires_at: Option<String> = None;
+        let descriptor = artifact.descriptor();
         connection.execute(
             "INSERT INTO artifact_delegations (owner_id, artifact_id, recipient_conversation_id, created_at, expires_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(owner_id, artifact_id, recipient_conversation_id) DO UPDATE SET expires_at = excluded.expires_at",
-            params![access.principal_id, reference.id.to_string(), conversation_id, Utc::now().to_rfc3339(), grant_expires_at],
+            params![access.principal_id, reference.id.to_string(), conversation_id, Utc::now().to_rfc3339(), expires_at],
         ).map_err(|_| ArtifactError::StoreUnavailable)?;
         tracing::info!(audit_event = "artifact_delegated", artifact_id = %reference.id, recipient_conversation_id = %conversation_id, "artifact read access delegated to conversation");
         Ok(descriptor)
@@ -853,14 +967,14 @@ impl ArtifactStore for SqliteArtifactStore {
             params![access.principal_id, conversation_id, reference.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional().map_err(|_| ArtifactError::StoreUnavailable)?;
-        let (json, _artifact_expiry, grant_expiry) = row.ok_or(ArtifactError::NotFound)?;
-        if grant_expiry
-            .as_deref()
-            .map(parse_expiry)
-            .transpose()?
-            .is_some_and(|expiry| expiry <= Utc::now())
+        let (json, artifact_expiry, grant_expiry) = row.ok_or(ArtifactError::NotFound)?;
+        for expiry in [artifact_expiry.as_deref(), grant_expiry.as_deref()]
+            .into_iter()
+            .flatten()
         {
-            return Err(ArtifactError::Expired);
+            if parse_expiry(expiry)? <= Utc::now() {
+                return Err(ArtifactError::Expired);
+            }
         }
         let artifact: Artifact =
             serde_json::from_str(&json).map_err(|_| ArtifactError::StoreUnavailable)?;
@@ -895,7 +1009,7 @@ impl ArtifactStore for SqliteArtifactStore {
             schema_version,
             revision,
             descriptor_json,
-            _artifact_expiry,
+            artifact_expiry,
             grant_expiry,
         ) = row.ok_or(ArtifactError::NotFound)?;
         if owner != access.principal_id {
@@ -910,18 +1024,15 @@ impl ArtifactStore for SqliteArtifactStore {
         if reference.revision != revision as u64 {
             return Err(ArtifactError::RevisionMismatch);
         }
-        if grant_expiry
-            .as_deref()
-            .map(parse_expiry)
-            .transpose()?
-            .is_some_and(|expiry| expiry <= Utc::now())
+        for expiry in [artifact_expiry.as_deref(), grant_expiry.as_deref()]
+            .into_iter()
+            .flatten()
         {
-            return Err(ArtifactError::Expired);
+            if parse_expiry(expiry)? <= Utc::now() {
+                return Err(ArtifactError::Expired);
+            }
         }
-        let mut descriptor: ArtifactDescriptor =
-            serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)?;
-        descriptor.expires_at = None;
-        Ok(descriptor)
+        serde_json::from_str(&descriptor_json).map_err(|_| ArtifactError::StoreUnavailable)
     }
 
     async fn revoke(
@@ -945,7 +1056,7 @@ impl ArtifactStore for SqliteArtifactStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_artifacts::{ArtifactProvenance, ArtifactValidation};
+    use agent_artifacts::{ArtifactPagePosition, ArtifactProvenance, ArtifactValidation};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -975,6 +1086,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn discovery_migration_normalizes_legacy_creation_and_expiry_timestamps() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let descriptor = store
+            .create(
+                &access(),
+                new_artifact(ArtifactScope::Conversation {
+                    conversation_id: "conversation-1".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        let mut connection = store.connection.lock().await;
+        connection
+            .execute(
+                "DELETE FROM artifact_migrations WHERE migration_id = ?1",
+                ["0017_artifact_discovery_index"],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "UPDATE artifacts SET created_at = ?1, expires_at = ?2 WHERE id = ?3",
+                params![
+                    "2026-01-01T00:00:00+00:00",
+                    "2026-01-01T00:00:01+00:00",
+                    descriptor.reference.id.to_string()
+                ],
+            )
+            .unwrap();
+
+        migrate_artifact_discovery_timestamps(&mut connection).unwrap();
+
+        let timestamps: (String, Option<String>) = connection
+            .query_row(
+                "SELECT created_at, expires_at FROM artifacts WHERE id = ?1",
+                [descriptor.reference.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(timestamps.0, "2026-01-01T00:00:00.000000000Z");
+        assert_eq!(
+            timestamps.1.as_deref(),
+            Some("2026-01-01T00:00:01.000000000Z")
+        );
+    }
+
+    #[tokio::test]
+    async fn paginated_discovery_returns_stable_pages_and_includes_delegated_artifacts() {
+        let store = SqliteArtifactStore::open_in_memory().unwrap();
+        let parent = access();
+        let scope = ArtifactScope::Conversation {
+            conversation_id: "conversation-1".into(),
+        };
+        for index in 0..3 {
+            let mut artifact = new_artifact(scope.clone());
+            artifact.type_id = format!("test.item.{index}");
+            store.create(&parent, artifact).await.unwrap();
+        }
+        let child = ArtifactAccessContext {
+            principal_id: "user-1".into(),
+            conversation_id: None,
+            run_id: Some(Uuid::from_u128(77)),
+        };
+        let delegated = store
+            .create(
+                &child,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(77),
+                }),
+            )
+            .await
+            .unwrap();
+        store.grant(&parent, &delegated.reference).await.unwrap();
+
+        let query = ArtifactPageQuery {
+            limit: 2,
+            type_id: None,
+            created_after: None,
+            created_before: None,
+            after: None,
+        };
+        let first = store.list_scope(&parent, &scope, &query).await.unwrap();
+        assert_eq!(first.artifacts.len(), 2);
+        assert!(first.has_more);
+        let last = first.artifacts.last().unwrap();
+        let next = ArtifactPageQuery {
+            after: Some(ArtifactPagePosition {
+                created_at: last.created_at,
+                artifact_id: last.reference.id,
+            }),
+            ..query
+        };
+        let second = store.list_scope(&parent, &scope, &next).await.unwrap();
+        assert_eq!(second.artifacts.len(), 2);
+        assert!(!second.has_more);
+        let ids = first
+            .artifacts
+            .iter()
+            .chain(&second.artifacts)
+            .map(|descriptor| descriptor.reference.id)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), 4);
+        assert!(ids.contains(&delegated.reference.id));
+    }
+
+    #[tokio::test]
     async fn delegated_artifact_survives_parent_run_changes_and_is_revoked_on_conversation_deletion()
      {
         let store = SqliteArtifactStore::open_in_memory().unwrap();
@@ -983,25 +1199,17 @@ mod tests {
             conversation_id: None,
             run_id: Some(Uuid::from_u128(10)),
         };
-        let mut source = new_artifact(ArtifactScope::Run {
-            run_id: Uuid::from_u128(10),
-        });
-        source.expires_at = Some(Utc::now() + chrono::Duration::seconds(60));
-        let descriptor = store.create(&child, source).await.unwrap();
+        let descriptor = store
+            .create(
+                &child,
+                new_artifact(ArtifactScope::Run {
+                    run_id: Uuid::from_u128(10),
+                }),
+            )
+            .await
+            .unwrap();
         let parent = access();
         store.grant(&parent, &descriptor.reference).await.unwrap();
-        store
-            .connection
-            .lock()
-            .await
-            .execute(
-                "UPDATE artifacts SET expires_at = ?1 WHERE id = ?2",
-                params![
-                    (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
-                    descriptor.reference.id.to_string()
-                ],
-            )
-            .unwrap();
         let next_run = ArtifactAccessContext {
             run_id: Some(Uuid::from_u128(99)),
             ..parent.clone()
@@ -1018,7 +1226,6 @@ mod tests {
                 .await
                 .is_ok()
         );
-        assert_eq!(store.prune_expired(Utc::now()).await.unwrap(), 0);
         let other = ArtifactAccessContext {
             conversation_id: Some("other-conversation".into()),
             ..next_run.clone()
@@ -1040,7 +1247,6 @@ mod tests {
             store.get_delegated(&next_run, &descriptor.reference).await,
             Err(ArtifactError::NotFound)
         );
-        assert_eq!(store.prune_expired(Utc::now()).await.unwrap(), 1);
     }
 
     #[tokio::test]
@@ -1456,17 +1662,24 @@ mod tests {
             .await
             .unwrap();
 
-        let descriptors = store.list_scope(&owner, &scope).await.unwrap();
-        assert_eq!(descriptors.len(), 1);
-        assert_eq!(descriptors[0], first);
-        let serialized = serde_json::to_string(&descriptors).unwrap();
+        let query = ArtifactPageQuery {
+            limit: 100,
+            type_id: None,
+            created_after: None,
+            created_before: None,
+            after: None,
+        };
+        let page = store.list_scope(&owner, &scope, &query).await.unwrap();
+        assert_eq!(page.artifacts.len(), 1);
+        assert_eq!(page.artifacts[0], first);
+        let serialized = serde_json::to_string(&page.artifacts).unwrap();
         assert!(!serialized.contains("payload"));
 
         let unauthorized_scope = ArtifactScope::Conversation {
             conversation_id: "conversation-2".into(),
         };
         assert_eq!(
-            store.list_scope(&owner, &unauthorized_scope).await,
+            store.list_scope(&owner, &unauthorized_scope, &query).await,
             Err(ArtifactError::InvalidScope)
         );
     }
