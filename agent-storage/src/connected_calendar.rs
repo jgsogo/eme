@@ -13,11 +13,11 @@ use crate::{ExternalConnectionId, FamilyId, UserId};
 use async_trait::async_trait;
 pub use calendar_access_mode::CalendarAccessMode;
 pub use calendar_family_access::CalendarFamilyAccess;
-pub use connected_calendar::ConnectedCalendar;
+p use connected_calendar::ConnectedCalendar;
 pub use connected_calendar_id::ConnectedCalendarId;
-pub use connected_calendar_storage_error::ConnectedCalendarStorageError;
-pub use connected_calendar_store::ConnectedCalendarStore;
-pub use discovered_calendar::DiscoveredCalendar;
+p use connected_calendar_storage_error::ConnectedCalendarStorageError;
+p use connected_calendar_store::ConnectedCalendarStore;
+p use discovered_calendar::DiscoveredCalendar;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 pub use sqlite_connected_calendar_store::SqliteConnectedCalendarStore;
@@ -81,23 +81,6 @@ impl CalendarFamilyAccess {
             ))),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConnectedCalendar {
-    pub id: ConnectedCalendarId,
-    pub owner_id: UserId,
-    pub connection_id: ExternalConnectionId,
-    /// Provider IDs are server-side routing details, never part of HTTP responses.
-    #[serde(skip_serializing)]
-    pub provider_calendar_id: String,
-    pub display_name: Option<String>,
-    pub time_zone: Option<String>,
-    pub provider_access_role: Option<String>,
-    pub selected: bool,
-    pub access_mode: CalendarAccessMode,
-    pub family_id: Option<FamilyId>,
-    pub family_access: Option<CalendarFamilyAccess>,
 }
 
 impl SqliteConnectedCalendarStore {
