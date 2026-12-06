@@ -19,6 +19,8 @@ use thiserror::Error;
 
 use crate::{ReportedCost, UsageRecord};
 
+const UNITS_PER_MILLION: u128 = 1_000_000;
+
 /// Calculates cost using one immutable pricing version. Unknown or unpriced
 /// dimensions make the result partial; estimated quantities remain marked.
 pub fn calculate_cost(
