@@ -28,4 +28,17 @@ pub trait ArtifactStore: Send + Sync {
         access: &ArtifactAccessContext,
         reference: &ArtifactRef,
     ) -> Result<ArtifactDescriptor, ArtifactError>;
+
+    /// Grant read-only access to an exact artifact revision in the current
+    /// recipient conversation. The source artifact's own expiry is preserved.
+    async fn grant(&self, access: &ArtifactAccessContext, reference: &ArtifactRef)
+        -> Result<ArtifactDescriptor, ArtifactError>;
+
+    /// Resolve an artifact through a grant addressed to the current conversation.
+    async fn get_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef)
+        -> Result<Artifact, ArtifactError>;
+
+    /// Resolve a payload-free descriptor through a conversation grant.
+    async fn describe_delegated(&self, access: &ArtifactAccessContext, reference: &ArtifactRef)
+        -> Result<ArtifactDescriptor, ArtifactError>;
 }
