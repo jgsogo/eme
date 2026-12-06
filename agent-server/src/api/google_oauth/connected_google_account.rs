@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Serialize)]
-struct ConnectedGoogleAccount {
+pub(super) struct ConnectedGoogleAccount {
     pub(super) id: ExternalConnectionId,
     pub(super) email: Option<String>,
     pub(super) scopes: Vec<String>,

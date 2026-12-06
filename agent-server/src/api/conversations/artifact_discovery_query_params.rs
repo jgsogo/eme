@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Deserialize)]
-struct ArtifactDiscoveryQueryParams {
+pub(super) struct ArtifactDiscoveryQueryParams {
     pub(super) limit: Option<usize>,
     pub(super) cursor: Option<String>,
     #[serde(rename = "type")]

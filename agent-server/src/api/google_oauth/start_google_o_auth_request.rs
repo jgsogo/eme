@@ -3,6 +3,6 @@
 use super::*;
 
 #[derive(Deserialize)]
-struct StartGoogleOAuthRequest {
+pub(super) struct StartGoogleOAuthRequest {
     pub(super) access: RequestedAccess,
 }

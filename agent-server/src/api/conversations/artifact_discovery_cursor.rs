@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ArtifactDiscoveryCursor {
+pub(super) struct ArtifactDiscoveryCursor {
     pub(super) version: u8,
     pub(super) principal_fingerprint: String,
     pub(super) conversation_id: String,

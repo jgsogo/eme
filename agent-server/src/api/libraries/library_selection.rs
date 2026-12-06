@@ -3,6 +3,6 @@
 use super::*;
 
 #[derive(Deserialize)]
-struct LibrarySelection {
+pub(super) struct LibrarySelection {
     pub(super) library_ids: Vec<String>,
 }

@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Deserialize)]
-struct TaskRequest {
+pub(super) struct TaskRequest {
     pub(super) name: String,
     #[serde(default)]
     pub(super) description: String,

@@ -3,6 +3,6 @@
 use super::*;
 
 #[derive(Debug, Deserialize)]
-pub struct TraktProfileRequest {
+pub(super) struct TraktProfileRequest {
     pub family_id: Option<String>,
 }

@@ -3,6 +3,6 @@
 use super::*;
 
 #[derive(Deserialize)]
-struct TaskExecutionQuery {
+pub(super) struct TaskExecutionQuery {
     pub(super) limit: Option<u64>,
 }

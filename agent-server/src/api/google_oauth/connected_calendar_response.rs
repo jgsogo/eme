@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Serialize)]
-struct ConnectedCalendarResponse {
+pub(super) struct ConnectedCalendarResponse {
     pub(super) id: ConnectedCalendarId,
     pub(super) display_name: Option<String>,
     pub(super) time_zone: Option<String>,

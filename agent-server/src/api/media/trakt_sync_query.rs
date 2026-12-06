@@ -3,6 +3,6 @@
 use super::*;
 
 #[derive(Debug, Deserialize)]
-pub struct TraktSyncQuery {
+pub(super) struct TraktSyncQuery {
     pub family_id: Option<String>,
 }
