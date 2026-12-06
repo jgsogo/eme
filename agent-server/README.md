@@ -2,9 +2,9 @@
 
 ## Purpose
 
-The `agent-server` crate will be the executable entry point for running the AI agent platform as a long-lived service.
+`agent-server` is the executable entry point for the EME platform. It composes model providers, tools, authorization context, storage, run orchestration, scheduled tasks and the authenticated HTTP/web application.
 
-It will assemble the platform components, load their configuration, manage application startup and shutdown, and expose agent-run operations to external clients through an HTTP API.
+At startup it initializes the configured SQLite stores, imports legacy conversation files when present, restores persisted one-shot run ownership, constructs `RunManager` with `SqliteExecutionStore`, starts the task scheduler, and then serves HTTP requests. It does not automatically recover/requeue interrupted runs.
 
 ## Telegram bot
 
@@ -18,16 +18,20 @@ cargo run -p agent-server
 
 The `telegram-tool` crate provides the shared `TelegramGateway`. It is the sole owner of `getUpdates` and dispatches incoming messages to the bot adapter or an active `tg_ask_user` request. The bot and tools share the same gateway instance; do not create another gateway or poller for the same token.
 
-## Responsibilities
+## Current HTTP/run capabilities
 
-The crate will implement:
+- Submit runs and inspect paginated run history/status.
+- Request cancellation and inspect ordered lifecycle/runtime event history.
+- Subscribe to run events over Server-Sent Events (SSE), including replay from available run history and `Last-Event-ID` sequence handling.
+- Inspect usage and estimated model cost.
+- Use the authenticated web console and optional Telegram bot.
 
-- **Application composition:** construction and configuration of model integrations, tools, policies, storage, and the run service.
-- **HTTP API:** endpoints for submitting runs, inspecting run status and results, requesting cancellation, and accessing run events.
-- **Event streaming:** a client-facing mechanism for receiving run progress, initially intended to use Server-Sent Events (SSE).
-- **Configuration and startup:** loading service configuration, validating dependencies, and initializing the application.
-- **Graceful shutdown:** coordinating service shutdown and the handling of active runs.
-- **Operational interface:** the executable and deployment-facing configuration for running the platform as a service.
+The server also exposes conversation, task, family, notes, integrations and domain-feature APIs documented in their respective sections and feature documents.
+
+## Operational limitations
+
+- Persisted run history and checkpoints are available, and `RunManager` exposes explicit safe resume; automatic startup recovery is not wired into server startup.
+- A general drain-and-resume graceful-shutdown policy, health/readiness contract and deployment/backup procedure remain operational work.
 
 ## Boundaries
 

@@ -4,61 +4,58 @@ Orchestration and lifecycle management for concurrent agent runs.
 
 ## Run lifecycle
 
-The service accepts run submissions and assigns each run a stable identifier.
-A bounded queue decouples submission from execution, while a worker pool
-coordinates concurrent runs through the `RunExecutor` interface.
+`RunManager` accepts run submissions and assigns stable run identifiers. A bounded Tokio queue decouples submission from execution, and a worker pool runs independent executions through the `RunExecutor` interface.
 
 The service owns the lifecycle around an individual runtime execution:
 
 - Track run status and lifecycle transitions.
-- Publish run events and retain the execution report.
+- Publish ordered lifecycle and runtime events.
 - Request cancellation and distinguish cancellation outcomes.
-- Supervise execution and report successful or failed completion.
+- Supervise execution and report successful, failed, cancelled or timed-out completion.
 - Enforce configured queue and worker limits.
+- Persist run snapshots, events, messages, usage and checkpoints when an `ExecutionStore` is configured.
+- Inspect a durable checkpoint and explicitly enqueue a safe resume.
 
-The service does not implement the agent conversation loop or tool execution;
-those belong to `agent-runtime`. The `AgentRuntimeExecutor` adapter connects
-the service to the runtime, resolving the configured agent and its dependencies
-for each submitted run.
+The service does not implement the agent conversation loop or tool execution; those belong to `agent-runtime`. The `AgentRuntimeExecutor` adapter connects the service to the runtime, resolving the configured agent and its dependencies for each submitted run.
+
+### Persistence and recovery
+
+The server composes `RunManager` with `SqliteExecutionStore`. The manager can explicitly resume stored queued/running runs after the host reconstructs trusted `ToolContext`. It validates the run/conversation identity and checkpoint/transcript consistency.
+
+Resume is deliberately conservative:
+
+- A running run without a safe checkpoint requires intervention.
+- A checkpoint containing unresolved tool calls requires intervention rather than blindly replaying a potentially completed external side effect.
+- A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent.
+
+**Automatic startup recovery is not implemented.** The server restores persisted history and one-shot ownership, but it does not automatically scan and requeue interrupted runs. Persistence and checkpoints therefore do not imply exactly-once execution of external side effects.
 
 ## Scheduled tasks
 
-The service can load scheduled agent executions from TOML files in
-`data/tasks/`. Each file selects an existing agent, provides the prompt to
-execute, and defines either a recurring cron schedule or a one-time RFC3339
-timestamp.
+Scheduling is implemented by the separate `tasks-tool` crate, not by `agent-service`. The server loads task definitions from TOML files in `data/tasks/` and starts `TaskScheduler`, which submits due executions through `RunManager`.
+
+Each file selects an existing agent, provides the prompt to execute, and defines either a recurring cron schedule or a one-time RFC3339 timestamp.
 
 Recurring task example:
 
 ```toml
 name = "daily-weather"
 description = "Daily weather report"
-agent = "assistant"
+agent = "secretario"
 prompt = "Retrieve and summarize today's weather forecast for Salamanca."
 schedule = "0 0 8 * * *"
 timezone = "Europe/Madrid"
 enabled = true
 ```
 
-Cron expressions use six fields (seconds, minutes, hours, day of month, month,
-day of week). The optional timezone defaults to UTC. One-time tasks use
-`at = "2026-11-20T09:00:00+01:00"`; the timestamp must include its UTC offset
-and cannot be combined with `schedule` or `timezone`.
+Cron expressions use six fields (seconds, minutes, hours, day of month, month, day of week). The optional timezone defaults to UTC. One-time tasks use `at = "2026-11-20T09:00:00+01:00"`; the timestamp must include its UTC offset and cannot be combined with `schedule` or `timezone`.
 
-Tasks are validated at startup. Disabled tasks are not scheduled, and expired
-one-time tasks are ignored. Each due task is submitted through `RunManager`,
-so normal execution concurrency and queue limits still apply. A full queue is
-logged and the occurrence is skipped; missed recurring occurrences are not
-replayed after a restart. Task definitions are reloaded only when the server
-restarts.
+Tasks are validated at startup. Disabled tasks are not scheduled, and expired one-time tasks are ignored. Each due task is submitted through `RunManager`, so normal execution concurrency and queue limits still apply. A full queue is logged and the occurrence is skipped; missed recurring occurrences are not replayed after a restart. Task definitions are reloaded only when the server restarts.
 
 ## Boundaries
 
-- `agent-service` owns run submission, scheduling, worker coordination,
-  cancellation, supervision, and service-level run events.
-- `agent-runtime` executes one agent run, including model interaction, tool
-  dispatch, and authorization.
-- `agent-server` composes the service with configuration, transports, and
-  application startup and shutdown.
-- Storage and durable recovery belong to the storage layer, not the in-memory
-  service lifecycle.
+- `agent-service` owns run submission, worker coordination, cancellation, supervision, run lifecycle and runtime-event routing.
+- `agent-runtime` executes one agent run, including model interaction, tool dispatch and authorization.
+- `agent-storage` owns persistence contracts and storage backends.
+- `tasks-tool` owns scheduled-task definitions, persistence and scheduling.
+- `agent-server` composes the components, exposes transports and owns application startup.
