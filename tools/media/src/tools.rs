@@ -1,4 +1,12 @@
 //! Agent tool adapters for media discovery, preferences and activity.
+
+mod media_action;
+mod media_tool;
+mod media_tool_services;
+
+use media_action::MediaAction;
+use media_tool::MediaTool;
+pub use media_tool_services::MediaToolServices;
 use std::str::FromStr;
 
 use agent_runtime::{Tool, ToolContext, ToolDefinition, ToolError, ToolRegistry};
@@ -14,17 +22,6 @@ use crate::{
     RecommendationContext, RecommendationCriteria, TmdbClient, TraktSyncService,
     WatchHistorySource, WatchmodeClient,
 };
-
-/// Dependencies shared by the registered media tools.
-#[derive(Clone)]
-pub struct MediaToolServices {
-    store: MediaStore,
-    config: MediaConfig,
-    tmdb: Option<TmdbClient>,
-    watchmode: Option<WatchmodeClient>,
-    recommendations: Option<crate::RecommendationService>,
-    sync: Option<TraktSyncService>,
-}
 
 impl MediaToolServices {
     pub fn new(
@@ -224,25 +221,6 @@ pub fn register_media_tools(
             .map_err(|error| error.to_string())?;
     }
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum MediaAction {
-    Profiles,
-    Recommend,
-    Search,
-    Details,
-    Availability,
-    History,
-    Watchlist,
-    Rate,
-    Preferences,
-    SyncHistory,
-}
-
-struct MediaTool {
-    services: MediaToolServices,
-    action: MediaAction,
 }
 
 #[async_trait]
