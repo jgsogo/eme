@@ -1,4 +1,8 @@
 //! Authenticated RABEL library discovery and per-user preferred-library settings.
+
+mod library_selection;
+
+use library_selection::LibrarySelection;
 use std::sync::Arc;
 
 use actix_web::{
@@ -12,10 +16,6 @@ use serde::Deserialize;
 
 use super::books::{actor, book_error};
 
-#[derive(Deserialize)]
-struct LibrarySelection {
-    library_ids: Vec<String>,
-}
 
 #[get("")]
 async fn list(

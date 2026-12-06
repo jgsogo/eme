@@ -1,4 +1,8 @@
 //! Authenticated CRUD API for the current user's personal book collection.
+
+mod catalogue_search_query;
+
+use catalogue_search_query::CatalogueSearchQuery;
 use std::sync::Arc;
 use actix_web::{HttpRequest,HttpResponse,Responder,Scope,delete,get,post,put,web::{self,Data,Json,Path}};
 use agent_storage::{FileUserIdentityStore,UserIdentityStore};
@@ -12,8 +16,6 @@ pub(super) fn actor(r:&HttpRequest,a:&crate::auth::TelegramAuth,i:&FileUserIdent
  Ok(identity.user_id.to_string())
 }
 pub(super) fn book_error(e:BookStoreError)->HttpResponse{match e{BookStoreError::NotFound=>HttpResponse::NotFound().finish(),BookStoreError::Invalid(m)=>HttpResponse::BadRequest().body(m),_=>HttpResponse::InternalServerError().finish()}}
-#[derive(Deserialize)]
-struct CatalogueSearchQuery { q: String }
 
 #[get("/catalogue/search")]
 async fn search_catalogue(

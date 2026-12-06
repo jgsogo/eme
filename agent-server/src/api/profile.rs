@@ -1,5 +1,9 @@
 //! Authenticated endpoints for the current user's profile.
 
+mod update_profile_request;
+
+use update_profile_request::UpdateProfileRequest;
+
 use std::sync::Arc;
 
 use actix_web::{
@@ -9,14 +13,6 @@ use actix_web::{
 use agent_storage::{FileUserIdentityStore, IdentityStoreError, UserIdentityStore};
 use serde::Deserialize;
 
-#[derive(Deserialize)]
-struct UpdateProfileRequest {
-    display_name: Option<String>,
-    timezone: Option<String>,
-    one_shot_agent: Option<String>,
-    one_shot_family_id: Option<String>,
-    one_shot_prompt: Option<String>,
-}
 
 fn current_user(
     request: &HttpRequest,

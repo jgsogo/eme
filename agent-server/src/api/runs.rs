@@ -1,5 +1,9 @@
 //! Run submission, inspection, cancellation, and event routes.
 
+mod run_list_query;
+
+use run_list_query::RunListQuery;
+
 use agent_artifacts::{
     Artifact, ArtifactAccessContext, ArtifactId, ArtifactRef, ArtifactStore, ArtifactValidation,
 };
@@ -88,11 +92,6 @@ fn status_name(status: RunStatus) -> &'static str {
     }
 }
 
-#[derive(Deserialize)]
-struct RunListQuery {
-    offset: Option<u64>,
-    limit: Option<u64>,
-}
 
 #[get("")]
 async fn list_runs(
