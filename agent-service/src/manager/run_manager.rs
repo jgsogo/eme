@@ -986,8 +986,7 @@ impl RunManager {
             payload: checkpoint.payload,
             created_at: checkpoint.created_at,
         };
-        let recovery =
-            inspect_checkpoint(&checkpoint).map_err(|error| error.to_string())?;
+        let recovery = inspect_checkpoint(&checkpoint).map_err(|error| error.to_string())?;
         if let CheckpointRecovery::Resume(recovered) = &recovery
             && let Some(event) = tool_execution_after_checkpoint(
                 storage.as_ref(),
