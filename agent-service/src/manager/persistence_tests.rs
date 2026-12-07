@@ -796,8 +796,10 @@ async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
 
 #[tokio::test]
 async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint() {
-    let directory =
-        std::env::temp_dir().join(format!("eme-recovery-tool-after-checkpoint-{}", Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!(
+        "eme-recovery-tool-after-checkpoint-{}",
+        Uuid::new_v4()
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     let database = directory.join("executions.sqlite");
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
@@ -900,11 +902,13 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
     let _ = std::fs::remove_dir_all(directory);
 }
 
-
 #[tokio::test]
-async fn queued_recovery_requires_intervention_when_tool_execution_has_started_without_a_checkpoint() {
-    let directory =
-        std::env::temp_dir().join(format!("eme-recovery-no-checkpoint-{}", Uuid::new_v4()));
+async fn queued_recovery_requires_intervention_when_tool_execution_has_started_without_a_checkpoint()
+{
+    let directory = std::env::temp_dir().join(format!(
+        "eme-recovery-no-checkpoint-{}",
+        Uuid::new_v4()
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     let database = directory.join("executions.sqlite");
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
