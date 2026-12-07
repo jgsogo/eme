@@ -793,3 +793,110 @@ async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
     drop(storage);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+
+#[tokio::test]
+async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint() {
+    let directory =
+        std::env::temp_dir().join(format!("eme-recovery-tool-after-checkpoint-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("executions.sqlite");
+    let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+    let run_id = Uuid::new_v4();
+    let checkpoint_time = chrono::Utc::now();
+    let tool_started_at = checkpoint_time + chrono::Duration::seconds(1);
+
+    storage
+        .insert_run(StoredRun {
+            id: run_id,
+            conversation_id: None,
+            agent: "assistant".into(),
+            input: "create an event".into(),
+            status: StoredRunStatus::Running,
+            created_at: checkpoint_time,
+            started_at: Some(checkpoint_time),
+            finished_at: None,
+            response: None,
+            error: None,
+        })
+        .await
+        .unwrap();
+    for (sequence, kind, occurred_at) in [
+        (0, "queued", checkpoint_time),
+        (1, "started", checkpoint_time),
+    ] {
+        storage
+            .append_event(StoredRunEvent {
+                run_id,
+                sequence,
+                kind: kind.into(),
+                iteration: None,
+                tool_name: None,
+                model_id: None,
+                next_model_id: None,
+                model_candidates: None,
+                attempted_candidates: None,
+                error_category: None,
+                occurred_at,
+            })
+            .await
+            .unwrap();
+    }
+    storage
+        .save_checkpoint(ExecutionCheckpoint {
+            run_id,
+            revision: 1,
+            schema_version: 1,
+            boundary: "after_tool_result".into(),
+            payload: serde_json::json!({
+                "iteration": 1,
+                "messages": [{"User": {"content": "create an event"}}]
+            }),
+            created_at: checkpoint_time,
+        })
+        .await
+        .unwrap();
+    storage
+        .append_event(StoredRunEvent {
+            run_id,
+            sequence: 2,
+            kind: "tool_execution_started".into(),
+            iteration: Some(2),
+            tool_name: Some("calendar.create_event".into()),
+            model_id: None,
+            next_model_id: None,
+            model_candidates: None,
+            attempted_candidates: None,
+            error_category: None,
+            occurred_at: tool_started_at,
+        })
+        .await
+        .unwrap();
+
+    let manager = RunManager::new(Arc::new(TranscriptExecutor), 1, 2)
+        .unwrap()
+        .with_storage(storage.clone());
+    let id = RunId::from_uuid(run_id);
+    let decision = manager.inspect_recovery(id).await.unwrap().unwrap();
+    assert!(matches!(
+        decision,
+        agent_runtime::CheckpointRecovery::RequiresIntervention {
+            run_id: recovered_run_id,
+            checkpoint_revision: 1,
+            ref pending_tool_calls,
+        } if recovered_run_id == run_id
+            && pending_tool_calls.len() == 1
+            && pending_tool_calls[0].name == "calendar.create_event"
+    ));
+    assert!(
+        manager
+            .resume(id, ToolContext::default())
+            .await
+            .unwrap_err()
+            .contains("tool execution started after the latest checkpoint")
+    );
+
+    drop(manager);
+    drop(storage);
+    let _ = std::fs::remove_dir_all(directory);
+}
