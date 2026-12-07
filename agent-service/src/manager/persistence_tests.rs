@@ -794,7 +794,6 @@ async fn coordinator_surfaces_unresolved_tool_calls_for_intervention() {
     let _ = std::fs::remove_dir_all(directory);
 }
 
-
 #[tokio::test]
 async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint() {
     let directory =
@@ -804,7 +803,7 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
     let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
     let run_id = Uuid::new_v4();
     let checkpoint_time = chrono::Utc::now();
-    let tool_started_at = checkpoint_time + chrono::Duration::seconds(1);
+    let tool_started_at = checkpoint_time.clone() + chrono::Duration::seconds(1);
 
     storage
         .insert_run(StoredRun {
@@ -813,8 +812,8 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
             agent: "assistant".into(),
             input: "create an event".into(),
             status: StoredRunStatus::Running,
-            created_at: checkpoint_time,
-            started_at: Some(checkpoint_time),
+            created_at: checkpoint_time.clone(),
+            started_at: Some(checkpoint_time.clone()),
             finished_at: None,
             response: None,
             error: None,
@@ -822,8 +821,8 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
         .await
         .unwrap();
     for (sequence, kind, occurred_at) in [
-        (0, "queued", checkpoint_time),
-        (1, "started", checkpoint_time),
+        (0, "queued", checkpoint_time.clone()),
+        (1, "started", checkpoint_time.clone()),
     ] {
         storage
             .append_event(StoredRunEvent {
@@ -852,7 +851,7 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
                 "iteration": 1,
                 "messages": [{"User": {"content": "create an event"}}]
             }),
-            created_at: checkpoint_time,
+            created_at: checkpoint_time.clone(),
         })
         .await
         .unwrap();
