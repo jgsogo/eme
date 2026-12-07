@@ -4,7 +4,7 @@
 
 `agent-server` is the executable entry point for the EME platform. It composes model providers, tools, authorization context, storage, run orchestration, scheduled tasks and the authenticated HTTP/web application.
 
-At startup it initializes the configured SQLite stores, imports legacy conversation files when present, restores persisted one-shot run ownership, constructs `RunManager` with `SqliteExecutionStore`, starts the task scheduler, and then serves HTTP requests. It does not automatically recover/requeue interrupted runs.
+At startup it initializes the configured SQLite stores, imports legacy conversation files when present, restores persisted one-shot run ownership, constructs `RunManager` with `SqliteExecutionStore`, and runs conservative recovery before starting the task scheduler or serving HTTP requests. Recovery rebuilds trusted context from the current conversation owner, linked Telegram identity, user profile and current family memberships. Runs without reconstructable context or a safe checkpoint are left for intervention.
 
 ## Telegram bot
 
@@ -30,7 +30,9 @@ The server also exposes conversation, task, family, notes, integrations and doma
 
 ## Operational limitations
 
-- Persisted run history and checkpoints are available, and `RunManager` exposes explicit safe resume; automatic startup recovery is not wired into server startup.
+- Automatic recovery applies only to queued/running runs associated with a live Telegram-owned conversation. Runs without a conversation or current trusted identity context are skipped.
+- A running run without a checkpoint, a checkpoint with unresolved tool calls, or a tool start recorded after the latest checkpoint requires intervention rather than automatic replay.
+- Recovery uses the configured bounded queue; if it fills, remaining candidates are left for the next startup.
 - A general drain-and-resume graceful-shutdown policy, health/readiness contract and deployment/backup procedure remain operational work.
 
 ## Boundaries
