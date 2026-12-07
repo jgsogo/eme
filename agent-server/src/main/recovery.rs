@@ -5,8 +5,8 @@ use std::str::FromStr;
 use agent_runtime::{FamilyContext, ToolContext};
 use agent_service::{FamilyService, RunId, RunManager};
 use agent_storage::{
-    ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore,
-    SqliteExecutionStore, StoredRun, StoredRunStatus, UserId, UserIdentityStore,
+    ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore, SqliteExecutionStore,
+    StoredRun, StoredRunStatus, UserId, UserIdentityStore,
 };
 use tracing::{info, warn};
 
@@ -118,7 +118,9 @@ async fn rebuild_context(
             {
                 Ok(context) => context,
                 // Membership may have changed since the interrupted run began.
-                Err(error) => return Err(format!("selected family is no longer authorized: {error}")),
+                Err(error) => {
+                    return Err(format!("selected family is no longer authorized: {error}"));
+                }
             };
             enrich_family_context(&mut context, identities)?;
             Some(context)
@@ -152,8 +154,7 @@ fn enrich_family_context(
     identities: &FileUserIdentityStore,
 ) -> Result<(), String> {
     for member in &mut context.members {
-        let member_id =
-            UserId::from_str(&member.user_id).map_err(|error| error.to_string())?;
+        let member_id = UserId::from_str(&member.user_id).map_err(|error| error.to_string())?;
         member.telegram_id = identities
             .find_identity_for_user("telegram", member_id)
             .map_err(|error| error.to_string())?
@@ -169,15 +170,15 @@ fn enrich_family_context(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use agent_runtime::{CancellationToken, Message, ToolContext};
     use agent_service::{ExecutionOutcome, ExecutionReport, RunExecutor, RunStatus};
     use agent_storage::{
-        ConversationMessageStore, FamilyInvitationStore, FamilyStore, InMemoryFamilyInvitationStore,
-        InMemoryFamilyStore, SqliteConversationStore, StoredMessage, StoredRun,
+        ConversationMessageStore, FamilyInvitationStore, FamilyStore,
+        InMemoryFamilyInvitationStore, InMemoryFamilyStore, SqliteConversationStore, StoredMessage,
+        StoredRun,
     };
     use async_trait::async_trait;
     use std::{sync::Arc, time::Duration};
@@ -258,8 +259,7 @@ mod tests {
             .await
             .unwrap();
 
-        let family_store: Arc<dyn FamilyStore> =
-            Arc::new(InMemoryFamilyStore::default());
+        let family_store: Arc<dyn FamilyStore> = Arc::new(InMemoryFamilyStore::default());
         let invitation_store: Arc<dyn FamilyInvitationStore> = Arc::new(
             InMemoryFamilyInvitationStore::new(Arc::clone(&family_store)),
         );
@@ -268,12 +268,15 @@ mod tests {
             .unwrap()
             .with_storage(execution_store.clone());
 
-        assert_eq!(user.id.to_string(), identities
-            .find_identity("telegram", "12345")
-            .unwrap()
-            .unwrap()
-            .user_id
-            .to_string());
+        assert_eq!(
+            user.id.to_string(),
+            identities
+                .find_identity("telegram", "12345")
+                .unwrap()
+                .unwrap()
+                .user_id
+                .to_string()
+        );
 
         recover_interrupted_runs(
             &manager,
