@@ -31,7 +31,7 @@ The server also exposes conversation, task, family, notes, integrations and doma
 ## Operational limitations
 
 - Automatic recovery applies only to queued/running runs associated with a live Telegram-owned conversation. Runs without a conversation or current trusted identity context are skipped.
-- A running run without a checkpoint, a checkpoint with unresolved tool calls, or a tool start recorded after the latest checkpoint requires intervention rather than automatic replay.
+- A running run without a checkpoint, a queued run with a tool start but no checkpoint, a checkpoint with unresolved tool calls, or a tool start recorded after the latest checkpoint requires intervention rather than automatic replay.
 - Recovery uses the configured bounded queue; if it fills, remaining candidates are left for the next startup.
 - A general drain-and-resume graceful-shutdown policy, health/readiness contract and deployment/backup procedure remain operational work.
 
