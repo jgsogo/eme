@@ -899,3 +899,66 @@ async fn recovery_requires_intervention_when_a_tool_started_after_the_checkpoint
     drop(storage);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+
+#[tokio::test]
+async fn queued_recovery_requires_intervention_when_tool_execution_has_started_without_a_checkpoint() {
+    let directory =
+        std::env::temp_dir().join(format!("eme-recovery-no-checkpoint-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("executions.sqlite");
+    let storage = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+    let run_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+
+    storage
+        .insert_run(StoredRun {
+            id: run_id,
+            conversation_id: None,
+            agent: "assistant".into(),
+            input: "send a message".into(),
+            status: StoredRunStatus::Queued,
+            created_at: now,
+            started_at: Some(now),
+            finished_at: None,
+            response: None,
+            error: None,
+        })
+        .await
+        .unwrap();
+    for (sequence, kind) in [(0, "queued"), (1, "started"), (2, "tool_execution_started")] {
+        storage
+            .append_event(StoredRunEvent {
+                run_id,
+                sequence,
+                kind: kind.into(),
+                iteration: None,
+                tool_name: (kind == "tool_execution_started").then(|| "message.send".into()),
+                model_id: None,
+                next_model_id: None,
+                model_candidates: None,
+                attempted_candidates: None,
+                error_category: None,
+                occurred_at: now,
+            })
+            .await
+            .unwrap();
+    }
+
+    let manager = RunManager::new(Arc::new(TranscriptExecutor), 1, 2)
+        .unwrap()
+        .with_storage(storage.clone());
+    let error = manager
+        .resume(RunId::from_uuid(run_id), ToolContext::default())
+        .await
+        .unwrap_err();
+    assert!(error.contains("no safe checkpoint exists"));
+    assert_eq!(
+        manager.get(RunId::from_uuid(run_id)).await.unwrap().status,
+        crate::RunStatus::Queued
+    );
+
+    drop(manager);
+    drop(storage);
+    let _ = std::fs::remove_dir_all(directory);
+}
