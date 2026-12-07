@@ -26,8 +26,8 @@ Resume is deliberately conservative:
 
 - A running run without a safe checkpoint requires intervention.
 - A checkpoint containing unresolved tool calls requires intervention rather than blindly replaying a potentially completed external side effect.
-- A persisted `tool_execution_started` event after the latest checkpoint also requires intervention: the external side effect may have happened without a durable result/checkpoint.
-- A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent.
+- A persisted `tool_execution_started` event after the latest checkpoint—or any tool-start event when no checkpoint exists—also requires intervention: the external side effect may have happened without a durable result/checkpoint.
+- A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent and no tool execution has started.
 
 Automatic startup recovery is implemented for runs whose trusted context can be rebuilt from a live Telegram-owned conversation. Runs without a durable conversation, with unavailable identity/profile data, or with a selected family the user is no longer authorized to access are skipped. A full queue also leaves remaining candidates for a later startup. This is conservative at-least-once orchestration, not exactly-once execution: tool starts after the latest checkpoint are never replayed automatically.
 
