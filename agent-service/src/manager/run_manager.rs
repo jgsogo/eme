@@ -864,6 +864,12 @@ impl RunManager {
                         "running run has no safe checkpoint and requires intervention".into(),
                     );
                 }
+                if has_tool_execution_started(storage.as_ref(), run_id.as_uuid()).await? {
+                    return Err(
+                        "a tool execution started but no safe checkpoint exists; intervention is required"
+                            .into(),
+                    );
+                }
                 let (history, count) = if let Some(conversation_id) = stored.conversation_id {
                     let messages = storage
                         .list_messages(conversation_id)
@@ -1219,6 +1225,18 @@ async fn persist_snapshot_and_event(
 ) -> Result<(), agent_storage::StorageError> {
     storage.update_run(to_stored_run(run)).await?;
     storage.append_event(to_stored_event(run.id, event)).await
+}
+
+/// Finds any durable tool-start event for a run without a checkpoint.
+async fn has_tool_execution_started(
+    storage: &dyn ExecutionStore,
+    run_id: Uuid,
+) -> Result<bool, String> {
+    storage
+        .list_events(run_id, None)
+        .await
+        .map_err(|error| error.to_string())
+        .map(|events| events.iter().any(|event| event.kind == "tool_execution_started"))
 }
 
 /// Finds tool starts that occurred after the checkpoint boundary. Without a
