@@ -14,21 +14,22 @@ The service owns the lifecycle around an individual runtime execution:
 - Supervise execution and report successful, failed, cancelled or timed-out completion.
 - Enforce configured queue and worker limits.
 - Persist run snapshots, events, messages, usage and checkpoints when an `ExecutionStore` is configured.
-- Inspect a durable checkpoint and explicitly enqueue a safe resume.
+- Inspect a durable checkpoint and enqueue a safe resume; the server uses this path during startup recovery.
 
 The service does not implement the agent conversation loop or tool execution; those belong to `agent-runtime`. The `AgentRuntimeExecutor` adapter connects the service to the runtime, resolving the configured agent and its dependencies for each submitted run.
 
 ### Persistence and recovery
 
-The server composes `RunManager` with `SqliteExecutionStore`. The manager can explicitly resume stored queued/running runs after the host reconstructs trusted `ToolContext`. It validates the run/conversation identity and checkpoint/transcript consistency.
+The server composes `RunManager` with `SqliteExecutionStore` and scans persisted queued/running runs before starting the task scheduler or accepting requests. For each candidate, it reconstructs `ToolContext` from the owning conversation, current Telegram identity, current user profile and current family memberships, then delegates validation and requeueing to `RunManager::resume`. The run/conversation identity and checkpoint/transcript consistency are validated before execution.
 
 Resume is deliberately conservative:
 
 - A running run without a safe checkpoint requires intervention.
 - A checkpoint containing unresolved tool calls requires intervention rather than blindly replaying a potentially completed external side effect.
-- A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent.
+- A persisted `tool_execution_started` event after the latest checkpoint—or any tool-start event when no checkpoint exists—also requires intervention: the external side effect may have happened without a durable result/checkpoint.
+- A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent and no tool execution has started.
 
-**Automatic startup recovery is not implemented.** The server restores persisted history and one-shot ownership, but it does not automatically scan and requeue interrupted runs. Persistence and checkpoints therefore do not imply exactly-once execution of external side effects.
+Automatic startup recovery is implemented for runs whose trusted context can be rebuilt from a live Telegram-owned conversation. Runs without a durable conversation, with unavailable identity/profile data, or with a selected family the user is no longer authorized to access are skipped. A full queue also leaves remaining candidates for a later startup. This is conservative at-least-once orchestration, not exactly-once execution: tool starts after the latest checkpoint are never replayed automatically.
 
 ## Scheduled tasks
 

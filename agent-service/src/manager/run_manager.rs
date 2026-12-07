@@ -10,7 +10,8 @@ use super::{
 use crate::{Run, RunEvent, RunEventKind, RunId, RunStatus};
 use agent_runtime::{
     CancellationToken, CheckpointAccess, CheckpointRecovery, CheckpointSink, EventSink, Message,
-    RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext, inspect_checkpoint,
+    PendingToolCall, RunEventKind as RuntimeRunEventKind, RuntimeCheckpoint, ToolContext,
+    inspect_checkpoint,
 };
 use agent_storage::{ExecutionStore, StoredMessage, StoredRun, StoredRunEvent, StoredRunStatus};
 use chrono::{DateTime, Utc};
@@ -771,6 +772,19 @@ impl RunManager {
                         "stored checkpoint run identifier does not match the requested run".into(),
                     );
                 }
+                if tool_execution_after_checkpoint(
+                    storage.as_ref(),
+                    run_id.as_uuid(),
+                    checkpoint.created_at,
+                )
+                .await?
+                .is_some()
+                {
+                    return Err(
+                        "a tool execution started after the latest checkpoint and requires intervention"
+                            .into(),
+                    );
+                }
                 let checkpoint = RuntimeCheckpoint {
                     run_id: checkpoint.run_id,
                     revision: checkpoint.revision,
@@ -848,6 +862,12 @@ impl RunManager {
                 if stored.status == StoredRunStatus::Running {
                     return Err(
                         "running run has no safe checkpoint and requires intervention".into(),
+                    );
+                }
+                if has_tool_execution_started(storage.as_ref(), run_id.as_uuid()).await? {
+                    return Err(
+                        "a tool execution started but no safe checkpoint exists; intervention is required"
+                            .into(),
                     );
                 }
                 let (history, count) = if let Some(conversation_id) = stored.conversation_id {
@@ -972,9 +992,25 @@ impl RunManager {
             payload: checkpoint.payload,
             created_at: checkpoint.created_at,
         };
-        inspect_checkpoint(&checkpoint)
-            .map(Some)
-            .map_err(|error| error.to_string())
+        let recovery = inspect_checkpoint(&checkpoint).map_err(|error| error.to_string())?;
+        if let CheckpointRecovery::Resume(recovered) = &recovery
+            && let Some(event) = tool_execution_after_checkpoint(
+                storage.as_ref(),
+                run_id.as_uuid(),
+                checkpoint.created_at,
+            )
+            .await?
+        {
+            return Ok(Some(CheckpointRecovery::RequiresIntervention {
+                run_id: run_id.as_uuid(),
+                checkpoint_revision: recovered.checkpoint_revision,
+                pending_tool_calls: vec![PendingToolCall {
+                    id: format!("event-{}", event.sequence),
+                    name: event.tool_name.unwrap_or_else(|| "unknown tool".to_owned()),
+                }],
+            }));
+        }
+        Ok(Some(recovery))
     }
 
     /// Lists the durable executions associated with one scheduled task.
@@ -1189,6 +1225,41 @@ async fn persist_snapshot_and_event(
 ) -> Result<(), agent_storage::StorageError> {
     storage.update_run(to_stored_run(run)).await?;
     storage.append_event(to_stored_event(run.id, event)).await
+}
+
+/// Finds any durable tool-start event for a run without a checkpoint.
+async fn has_tool_execution_started(
+    storage: &dyn ExecutionStore,
+    run_id: Uuid,
+) -> Result<bool, String> {
+    storage
+        .list_events(run_id, None)
+        .await
+        .map_err(|error| error.to_string())
+        .map(|events| {
+            events
+                .iter()
+                .any(|event| event.kind == "tool_execution_started")
+        })
+}
+
+/// Finds tool starts that occurred after the checkpoint boundary. Without a
+/// newer checkpoint, the external side effect may have happened even though
+/// its result is absent from the durable transcript.
+async fn tool_execution_after_checkpoint(
+    storage: &dyn ExecutionStore,
+    run_id: Uuid,
+    checkpoint_created_at: DateTime<Utc>,
+) -> Result<Option<StoredRunEvent>, String> {
+    storage
+        .list_events(run_id, None)
+        .await
+        .map_err(|error| error.to_string())
+        .map(|events| {
+            events.into_iter().find(|event| {
+                event.kind == "tool_execution_started" && event.occurred_at > checkpoint_created_at
+            })
+        })
 }
 
 async fn recover_interrupted_run(
