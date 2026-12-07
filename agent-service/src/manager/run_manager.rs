@@ -1236,7 +1236,11 @@ async fn has_tool_execution_started(
         .list_events(run_id, None)
         .await
         .map_err(|error| error.to_string())
-        .map(|events| events.iter().any(|event| event.kind == "tool_execution_started"))
+        .map(|events| {
+            events
+                .iter()
+                .any(|event| event.kind == "tool_execution_started")
+        })
 }
 
 /// Finds tool starts that occurred after the checkpoint boundary. Without a
@@ -1253,8 +1257,7 @@ async fn tool_execution_after_checkpoint(
         .map_err(|error| error.to_string())
         .map(|events| {
             events.into_iter().find(|event| {
-                event.kind == "tool_execution_started"
-                    && event.occurred_at > checkpoint_created_at
+                event.kind == "tool_execution_started" && event.occurred_at > checkpoint_created_at
             })
         })
 }
