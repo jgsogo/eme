@@ -168,3 +168,147 @@ fn enrich_family_context(
     }
     Ok(())
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_runtime::{CancellationToken, Message, ToolContext};
+    use agent_service::{ExecutionOutcome, ExecutionReport, RunExecutor, RunStatus};
+    use agent_storage::{
+        ConversationMessageStore, FamilyInvitationStore, FamilyStore, InMemoryFamilyInvitationStore,
+        InMemoryFamilyStore, SqliteConversationStore, StoredMessage, StoredRun,
+    };
+    use async_trait::async_trait;
+    use std::{sync::Arc, time::Duration};
+    use uuid::Uuid;
+
+    struct CompletingExecutor;
+
+    #[async_trait]
+    impl RunExecutor for CompletingExecutor {
+        async fn execute(
+            &self,
+            _run_id: RunId,
+            _agent: String,
+            input: String,
+            mut history: Vec<Message>,
+            context: ToolContext,
+            _cancellation: CancellationToken,
+        ) -> Result<ExecutionReport, String> {
+            assert!(context.user_id.is_some());
+            assert_eq!(context.telegram_id.as_deref(), Some("12345"));
+            history.push(Message::User { content: input });
+            history.push(Message::Assistant {
+                content: Some("recovered".into()),
+                tool_calls: Vec::new(),
+                model_id: Some("test/model".into()),
+                generated_at: Some(chrono::Utc::now()),
+            });
+            Ok(ExecutionReport {
+                outcome: ExecutionOutcome::Completed(Some("recovered".into())),
+                runtime_events: Vec::new(),
+                messages: Some(history),
+                artifacts: Vec::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_recovery_requeues_a_queued_conversation_run_with_fresh_context() {
+        let directory =
+            std::env::temp_dir().join(format!("eme-startup-recovery-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let database = directory.join("platform.sqlite");
+        let conversations = SqliteConversationStore::open(&database).unwrap();
+        let conversation = conversations.create("telegram:12345", "assistant").unwrap();
+        let identities = FileUserIdentityStore::open(directory.join("users.json")).unwrap();
+        let (user, _) = identities
+            .resolve_or_create("telegram", "12345", Some("Test user"))
+            .unwrap();
+        let execution_store = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+        let run_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+
+        execution_store
+            .insert_run(StoredRun {
+                id: run_id,
+                conversation_id: Some(Uuid::parse_str(&conversation.id.to_string()).unwrap()),
+                agent: "assistant".into(),
+                input: "continue after restart".into(),
+                status: StoredRunStatus::Queued,
+                created_at: now,
+                started_at: None,
+                finished_at: None,
+                response: None,
+                error: None,
+            })
+            .await
+            .unwrap();
+        execution_store
+            .append_message(StoredMessage {
+                conversation_id: Uuid::parse_str(&conversation.id.to_string()).unwrap(),
+                run_id: Some(run_id),
+                sequence: 0,
+                message: Message::User {
+                    content: "continue after restart".into(),
+                },
+                created_at: now,
+            })
+            .await
+            .unwrap();
+
+        let family_store: Arc<dyn FamilyStore> =
+            Arc::new(InMemoryFamilyStore::default());
+        let invitation_store: Arc<dyn FamilyInvitationStore> = Arc::new(
+            InMemoryFamilyInvitationStore::new(Arc::clone(&family_store)),
+        );
+        let families = FamilyService::new(family_store, invitation_store);
+        let manager = RunManager::new(Arc::new(CompletingExecutor), 1, 4)
+            .unwrap()
+            .with_storage(execution_store.clone());
+
+        assert_eq!(user.id.to_string(), identities
+            .find_identity("telegram", "12345")
+            .unwrap()
+            .unwrap()
+            .user_id
+            .to_string());
+
+        recover_interrupted_runs(
+            &manager,
+            &execution_store,
+            &conversations,
+            &identities,
+            &families,
+        )
+        .await
+        .unwrap();
+
+        let id = RunId::from_uuid(run_id);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if manager
+                    .get(id)
+                    .await
+                    .is_some_and(|run| run.status == RunStatus::Completed)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("queued run should complete after startup recovery");
+
+        assert_eq!(
+            manager.get(id).await.unwrap().response.as_deref(),
+            Some("recovered")
+        );
+
+        drop(manager);
+        drop(execution_store);
+        drop(conversations);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}
