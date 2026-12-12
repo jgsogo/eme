@@ -1,6 +1,6 @@
 //! Authenticated GitHub REST API client.
 
-use reqwest::{Client, Method, Response};
+use reqwest::{Client, Method, Response, redirect::Policy};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -28,6 +28,7 @@ impl GitHubClient {
         }
         let http = Client::builder()
             .user_agent("EME-AI-Platform")
+            .redirect(Policy::none())
             .https_only(true)
             .build()?;
         let jwt = app.app_jwt()?;
@@ -115,6 +116,14 @@ impl GitHubClient {
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, GitHubError> {
         self.request(Method::GET, path, None).await
+    }
+
+    pub async fn patch<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<T, GitHubError> {
+        self.request(Method::PATCH, path, Some(body)).await
     }
 
     pub async fn post<T: DeserializeOwned>(
