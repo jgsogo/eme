@@ -70,7 +70,7 @@ impl GitHubOAuthState {
             connections: Some(connections),
             repositories: Some(repositories),
             app_slug,
-            clients: Arc::new(Mutex::new(HashMap::new())),
+            clients: Arc::new(GitHubClientCache::default()),
         })
     }
 
@@ -151,7 +151,7 @@ fn current_user_id(
 fn active_github_connection<'a>(
     store: &'a SqliteExternalConnectionStore,
     owner: UserId,
-    id: &str,
+    id: &'a str,
 ) -> impl std::future::Future<Output = Result<ExternalConnection, HttpResponse>> + 'a {
     async move {
         let id = ExternalConnectionId::from_str(id)
