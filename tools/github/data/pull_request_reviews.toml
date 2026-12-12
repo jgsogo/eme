@@ -1,0 +1,12 @@
+name = "github.pull_request.list_reviews"
+description = "List submitted reviews for a pull request. EME repository read permission is checked."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "pull_request_number"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.pull_request_number]
+type = "integer"
+minimum = 1

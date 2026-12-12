@@ -23,7 +23,7 @@ pub use error::GitHubError;
 pub use installation_token::InstallationAccessToken;
 pub use oauth::{
     GitHubAuthenticatedUser, GitHubOAuthConfig, GitHubUserToken, authorization_url, exchange_code,
-    fetch_authenticated_user, revoke_user_token,
+    fetch_authenticated_user, refresh_user_token, revoke_user_token,
 };
 pub use runtime::{GitHubAccessProvider, GitHubRuntimeConfig};
 pub use tools::register_tools;

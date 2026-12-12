@@ -55,9 +55,19 @@ impl GitHubClient {
         path: &str,
         body: Option<Value>,
     ) -> Result<T, GitHubError> {
-        if !path.starts_with('/') || path.starts_with("//") || path.contains("..") {
+        if !path.starts_with('/')
+            || path.starts_with("//")
+            || path.contains('#')
+            || path.contains('\\')
+            || path
+                .split('?')
+                .next()
+                .unwrap_or(path)
+                .split('/')
+                .any(|part| part == "." || part == "..")
+        {
             return Err(GitHubError::Configuration(
-                "GitHub API path must be an absolute API path".into(),
+                "GitHub API path must be a safe absolute API path".into(),
             ));
         }
         let mut request = self
@@ -70,6 +80,37 @@ impl GitHubClient {
             request = request.json(&body);
         }
         decode_response(request.send().await?).await
+    }
+
+    /// Fetch a text representation such as a pull-request diff.
+    pub async fn get_text(&self, path: &str, accept: &str) -> Result<String, GitHubError> {
+        if !path.starts_with('/')
+            || path.starts_with("//")
+            || path.contains("..")
+            || path.contains('#')
+            || path.contains('\\')
+        {
+            return Err(GitHubError::Configuration(
+                "GitHub API path must be a safe absolute API path".into(),
+            ));
+        }
+        let response = self
+            .http
+            .get(format!("{API_ROOT}{path}"))
+            .bearer_auth(&self.installation_token)
+            .header("Accept", accept)
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .send()
+            .await?;
+        let status = response.status();
+        let bytes = response.bytes().await?;
+        if !status.is_success() {
+            return Err(GitHubError::Api {
+                status: status.as_u16(),
+                message: String::from_utf8_lossy(&bytes).chars().take(512).collect(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, GitHubError> {
