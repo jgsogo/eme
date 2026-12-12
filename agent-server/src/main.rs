@@ -278,7 +278,10 @@ async fn main() -> Result<()> {
             .find_identity_for_user("telegram", user_id)
             .context("resolving API run owner identity")?
         {
-            telegram_auth.register_run(run_id.to_string(), &format!("telegram:{}", identity.subject));
+            telegram_auth.register_run(
+                run_id.to_string(),
+                &format!("telegram:{}", identity.subject),
+            );
         }
     }
     let manager = RunManager::new(executor, args.max_concurrent_runs, args.max_queued_runs)
