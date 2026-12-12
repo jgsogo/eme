@@ -32,8 +32,14 @@ async fn authorize(
         .map_err(|e| ToolError::Execution(e.to_string()))?;
     let required = if write { "https://www.googleapis.com/auth/gmail.modify" } else { "https://www.googleapis.com/auth/gmail.readonly" };
     let eligible: Vec<_> = connections.into_iter().filter(|c| {
+        let app_access = if write {
+            c.granted_scopes.iter().any(|scope| scope == "eme:gmail:read_write")
+        } else {
+            c.granted_scopes.iter().any(|scope| scope == "eme:gmail:read_only" || scope == "eme:gmail:read_write")
+        };
         c.provider == "google"
             && c.status == ExternalConnectionStatus::Active
+            && app_access
             && (c.granted_scopes.iter().any(|s| s == required)
                 || (!write && c.granted_scopes.iter().any(|s| s == "https://www.googleapis.com/auth/gmail.modify")))
             && requested_id.map(|id| id == c.id.to_string()).unwrap_or(true)
