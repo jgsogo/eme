@@ -32,11 +32,7 @@ async fn authorize(
         .map_err(|e| ToolError::Execution(e.to_string()))?;
     let required = if write { "https://www.googleapis.com/auth/gmail.modify" } else { "https://www.googleapis.com/auth/gmail.readonly" };
     let eligible: Vec<_> = connections.into_iter().filter(|c| {
-        let app_access = if write {
-            c.granted_scopes.iter().any(|scope| scope == "eme:gmail:read_write")
-        } else {
-            c.granted_scopes.iter().any(|scope| scope == "eme:gmail:read_only" || scope == "eme:gmail:read_write")
-        };
+        let app_access = has_eme_gmail_access(&c.granted_scopes, write);
         c.provider == "google"
             && c.status == ExternalConnectionStatus::Active
             && app_access
@@ -193,6 +189,14 @@ fn string_array(args: &Value, name: &str) -> Result<Vec<String>, ToolError> {
     let Some(values) = value.as_array() else { return Err(ToolError::InvalidArguments { tool_name: "google.modify_email".into(), errors: vec![format!("{name} must be an array of strings")] }) };
     values.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(|| ToolError::InvalidArguments { tool_name: "google.modify_email".into(), errors: vec![format!("{name} must contain only strings")] })).collect()
 }
+fn has_eme_gmail_access(scopes: &[String], write: bool) -> bool {
+    if write {
+        scopes.iter().any(|scope| scope == "eme:gmail:read_write")
+    } else {
+        scopes.iter().any(|scope| scope == "eme:gmail:read_only" || scope == "eme:gmail:read_write")
+    }
+}
+
 fn selected_headers(message: &Value) -> Value {
     let mut out = serde_json::Map::new();
     if let Some(headers) = message.pointer("/payload/headers").and_then(Value::as_array) {
@@ -223,6 +227,21 @@ mod tests {
         let mut bodies = Vec::new();
         collect_plain_text(&payload, &mut bodies);
         assert_eq!(bodies, vec!["Hello from Gmail"]);
+    }
+
+    #[test]
+    fn read_only_eme_permission_never_allows_gmail_writes() {
+        let read_only = vec![
+            "eme:gmail:read_only".to_owned(),
+            "https://www.googleapis.com/auth/gmail.modify".to_owned(),
+            "https://www.googleapis.com/auth/gmail.send".to_owned(),
+        ];
+        assert!(has_eme_gmail_access(&read_only, false));
+        assert!(!has_eme_gmail_access(&read_only, true));
+
+        let read_write = vec!["eme:gmail:read_write".to_owned()];
+        assert!(has_eme_gmail_access(&read_write, false));
+        assert!(has_eme_gmail_access(&read_write, true));
     }
 
     #[test]
