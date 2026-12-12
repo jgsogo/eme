@@ -20,7 +20,7 @@ The service does not implement the agent conversation loop or tool execution; th
 
 ### Persistence and recovery
 
-The server composes `RunManager` with `SqliteExecutionStore` and scans persisted queued/running runs before starting the task scheduler or accepting requests. It reconstructs `ToolContext` from one of three durable ownership sources: a live conversation owner, a task/run association plus the current task definition, or the authenticated EME user ID recorded for a direct API run. User profiles, linked Telegram identities and relevant family membership are re-resolved from current stores; checkpoint context is never trusted. `RunManager::resume` then validates run identity and checkpoint/transcript consistency before execution.
+The server composes `RunManager` with `SqliteExecutionStore` and scans persisted queued/running runs before starting the task scheduler or accepting requests. It reconstructs `ToolContext` from one of three durable ownership sources: a live conversation owner, a task/run association plus the current task definition, or the authenticated EME user ID recorded for a direct API run. All three ownership paths use the same `agent-service::rebuild_tool_context` resolver for current user profiles, linked Telegram identities and family membership; `resolve_user_owner` also centralizes stable-user and legacy Telegram-owner resolution. Only the durable ownership lookup differs by source. Checkpoint context is never trusted. `RunManager::resume` then validates run identity and checkpoint/transcript consistency before execution.
 
 Resume is deliberately conservative:
 
