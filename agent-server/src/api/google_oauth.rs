@@ -36,8 +36,9 @@ use agent_storage::{
 };
 use chrono::{Duration, Utc};
 use google_tool::{
-    CalendarScope, GmailScope, GoogleCalendarRuntimeConfig, GoogleOAuthConfig, GoogleOAuthTokenManager,
-    authorization_request, gmail_authorization_request, exchange_code, fetch_user_info, list_calendars_with_access_token,
+    CalendarScope, GmailScope, GoogleCalendarRuntimeConfig, GoogleOAuthConfig,
+    GoogleOAuthTokenManager, authorization_request, exchange_code, fetch_user_info,
+    gmail_authorization_request, list_calendars_with_access_token,
 };
 use serde::{Deserialize, Serialize};
 
@@ -193,8 +194,7 @@ async fn start_oauth(
                     "email".to_owned(),
                 ],
             };
-            let pending = authorization_request(config, access)
-                .map_err(|error| error.to_string());
+            let pending = authorization_request(config, access).map_err(|error| error.to_string());
             (scopes, pending)
         }
         RequestedService::Gmail => {
@@ -215,8 +215,8 @@ async fn start_oauth(
                     "email".to_owned(),
                 ],
             };
-            let pending = gmail_authorization_request(config, gmail_scope)
-                .map_err(|error| error.to_string());
+            let pending =
+                gmail_authorization_request(config, gmail_scope).map_err(|error| error.to_string());
             (scopes, pending)
         }
     };
@@ -294,9 +294,13 @@ async fn oauth_callback(
             return HttpResponse::BadGateway().body("Google token exchange failed");
         }
     };
-    let requested_gmail_read = consumed.requested_scopes.iter()
+    let requested_gmail_read = consumed
+        .requested_scopes
+        .iter()
         .any(|scope| scope == "https://www.googleapis.com/auth/gmail.readonly");
-    let requested_gmail_write = consumed.requested_scopes.iter()
+    let requested_gmail_write = consumed
+        .requested_scopes
+        .iter()
         .any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify");
     if requested_gmail_read
         && !tokens.scopes.iter().any(|scope| {
@@ -304,13 +308,21 @@ async fn oauth_callback(
                 || scope == "https://www.googleapis.com/auth/gmail.modify"
         })
     {
-        return HttpResponse::Forbidden().body("Google did not grant the requested Gmail read permission");
+        return HttpResponse::Forbidden()
+            .body("Google did not grant the requested Gmail read permission");
     }
     if requested_gmail_write
-        && (!tokens.scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify")
-            || !tokens.scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.send"))
+        && (!tokens
+            .scopes
+            .iter()
+            .any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify")
+            || !tokens
+                .scopes
+                .iter()
+                .any(|scope| scope == "https://www.googleapis.com/auth/gmail.send"))
     {
-        return HttpResponse::Forbidden().body("Google did not grant the requested Gmail write permissions");
+        return HttpResponse::Forbidden()
+            .body("Google did not grant the requested Gmail write permissions");
     }
     let identity = match fetch_user_info(&tokens.access_token).await {
         Ok(identity) if identity.email_verified && !identity.sub.is_empty() => identity,
@@ -356,16 +368,30 @@ async fn oauth_callback(
         "connect"
     };
     let mut granted_scopes = tokens.scopes.clone();
-    if consumed.requested_scopes.iter().any(|scope| scope.starts_with("https://www.googleapis.com/auth/gmail.")) {
+    if consumed
+        .requested_scopes
+        .iter()
+        .any(|scope| scope.starts_with("https://www.googleapis.com/auth/gmail."))
+    {
         granted_scopes.retain(|scope| !scope.starts_with("eme:gmail:"));
-        let access_marker = if consumed.requested_scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify") {
+        let access_marker = if consumed
+            .requested_scopes
+            .iter()
+            .any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify")
+        {
             "eme:gmail:read_write"
         } else {
             "eme:gmail:read_only"
         };
         granted_scopes.push(access_marker.to_owned());
     } else if let Some(existing) = existing.as_ref() {
-        granted_scopes.extend(existing.granted_scopes.iter().filter(|scope| scope.starts_with("eme:gmail:")).cloned());
+        granted_scopes.extend(
+            existing
+                .granted_scopes
+                .iter()
+                .filter(|scope| scope.starts_with("eme:gmail:"))
+                .cloned(),
+        );
     }
     let granted_scope_count = granted_scopes.len();
     let connection = match store
@@ -446,13 +472,27 @@ async fn list_connections(
             connections
                 .into_iter()
                 .map(|connection| {
-                    let gmail_access = connection.granted_scopes.iter()
+                    let gmail_access = connection
+                        .granted_scopes
+                        .iter()
                         .find(|scope| scope.starts_with("eme:gmail:"))
-                        .map(|scope| if scope == "eme:gmail:read_write" { "read_write" } else { "read_only" }.to_owned());
+                        .map(|scope| {
+                            if scope == "eme:gmail:read_write" {
+                                "read_write"
+                            } else {
+                                "read_only"
+                            }
+                            .to_owned()
+                        });
                     ConnectedGoogleAccount {
                         id: connection.id,
                         email: connection.display_email,
-                        scopes: connection.granted_scopes.iter().filter(|scope| scope.starts_with("https://")).cloned().collect(),
+                        scopes: connection
+                            .granted_scopes
+                            .iter()
+                            .filter(|scope| scope.starts_with("https://"))
+                            .cloned()
+                            .collect(),
                         gmail_access,
                         status: connection.status,
                         updated_at: connection.updated_at,
@@ -551,9 +591,10 @@ async fn test_connection(
         )
     });
     if !has_calendar_scope {
-        let has_gmail_scope = connection.granted_scopes.iter().any(|scope| {
-            scope.starts_with("https://www.googleapis.com/auth/gmail.")
-        });
+        let has_gmail_scope = connection
+            .granted_scopes
+            .iter()
+            .any(|scope| scope.starts_with("https://www.googleapis.com/auth/gmail."));
         return if has_gmail_scope {
             HttpResponse::Ok().json(serde_json::json!({
                 "success": true,
@@ -563,7 +604,8 @@ async fn test_connection(
                     .map(|scope| if scope == "eme:gmail:read_write" { "read_write" } else { "read_only" })
             }))
         } else {
-            HttpResponse::Conflict().body("This Google account has no Calendar or Gmail permissions")
+            HttpResponse::Conflict()
+                .body("This Google account has no Calendar or Gmail permissions")
         };
     }
     match list_calendars_with_access_token(&access_token).await {
