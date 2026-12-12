@@ -2,7 +2,7 @@
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubRepositoryGet { runtime: Option<GitHubRuntimeConfig> }
 impl GitHubRepositoryGet { pub(crate) fn new(runtime: Option<GitHubRuntimeConfig>) -> Self { Self { runtime } } }
@@ -16,6 +16,7 @@ impl Tool for GitHubRepositoryGet {
         if !valid_repository(repository) { return Err(ToolError::Execution("repository must be owner/name".into())); }
         let client = runtime.client_for_repository(user_id, repository, false).await.map_err(execution)?;
         let value: Value = client.get(&format!("/repos/{repository}")).await.map_err(execution)?;
+        audit::record(context, user_id, repository, "repository.get", false);
         Ok(json!({"id":value["id"],"name":value["name"],"full_name":value["full_name"],"description":value["description"],"private":value["private"],"default_branch":value["default_branch"],"html_url":value["html_url"],"archived":value["archived"],"visibility":value["visibility"]}).to_string())
     }
 }
