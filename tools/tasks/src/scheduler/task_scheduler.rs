@@ -398,7 +398,8 @@ mod context_tests {
         let context = task_tool_context(&task, &identities, &family_service)
             .await
             .unwrap();
-        assert_eq!(context.user_id.as_deref(), Some(user.id.to_string().as_str()));
+        let expected_user_id = user.id.to_string();
+        assert_eq!(context.user_id.as_deref(), Some(expected_user_id.as_str()));
         assert!(context.telegram_id.is_none());
         assert!(context.family.is_none());
 
