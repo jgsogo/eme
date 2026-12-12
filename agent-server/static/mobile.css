@@ -1822,3 +1822,15 @@ body[data-layout="mobile"] #conversation-create-actions > #one-shot-open {
 body[data-layout="mobile"] #conversation-create-actions > button[hidden] {
   display: none !important;
 }
+
+
+/* GitHub repository access controls */
+.github-installation{border-top:1px solid var(--border,#ddd);margin-top:1rem;padding-top:1rem}
+.github-installation-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.github-installation-heading small,.github-repository-row small{display:block;color:var(--muted,#777);margin-top:.2rem}
+.github-repository-list{display:grid;gap:.45rem;margin:1rem 0}
+.github-repository-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:1rem;padding:.65rem .8rem;border:1px solid var(--border,#ddd);border-radius:.65rem}
+.github-repository-row label{white-space:nowrap;display:flex;align-items:center;gap:.35rem}
+.github-repository-row input{width:auto}
+.github-account>p{margin:.75rem 0}
+@media(max-width:600px){.github-repository-row{grid-template-columns:minmax(0,1fr) auto;}.github-repository-row label:last-child{grid-column:2}}
