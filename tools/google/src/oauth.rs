@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_requests_do_not_inherit_previously_granted_scopes() {
+    fn calendar_authorization_requests_only_calendar_scopes() {
         let url = authorization_url(CalendarScope::ReadOnly);
 
         assert_eq!(query_parameter(&url, "prompt").as_deref(), Some("consent"));
@@ -302,8 +302,8 @@ mod tests {
 
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS));
-        assert!(scopes.contains(GMAIL_MODIFY));
-        assert!(scopes.contains(GMAIL_SEND));
+        assert!(!scopes.contains(GMAIL_MODIFY));
+        assert!(!scopes.contains(GMAIL_SEND));
         assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS_READONLY));
         assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_READONLY));
     }
