@@ -1,5 +1,6 @@
 //! Gmail API client and agent-facing tools.
 use crate::GoogleCalendarRuntimeConfig;
+use agent_artifacts::{ArtifactRef, ArtifactValidation};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use agent_storage::{
     ExternalConnection, ExternalConnectionId, ExternalConnectionStatus, ExternalConnectionStore,
@@ -349,19 +350,63 @@ impl Tool for GmailGetMessage {
             .runtime
             .as_ref()
             .ok_or_else(|| ToolError::Configuration("Google OAuth is not configured.".into()))?;
-        let id = args
-            .get("message_id")
-            .and_then(Value::as_str)
-            .filter(|s| {
-                !s.trim().is_empty()
-                    && s.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            })
-            .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.email.get".into(),
-                errors: vec!["message_id must be a non-empty Gmail message ID".into()],
+        let mut arguments = args.clone();
+        let id = if let Some(reference_value) = args.get("email") {
+            let reference: ArtifactRef = serde_json::from_value(reference_value.clone())
+                .map_err(|error| ToolError::InvalidArguments {
+                    tool_name: "google.email.get".into(),
+                    errors: vec![format!("email must be a valid artifact reference: {error}")],
+                })?;
+            if reference.type_id != "google.email_message_ref" || reference.schema_version != 1 {
+                return Err(ToolError::InvalidArguments {
+                    tool_name: "google.email.get".into(),
+                    errors: vec!["email must reference google.email_message_ref version 1".into()],
+                });
+            }
+            let access = context.artifacts.as_ref().ok_or_else(|| {
+                ToolError::Configuration("Gmail email references require scoped artifact access.".into())
             })?;
-        let authorized = authorize(runtime, context, &args, false).await?;
+            let artifact = access.get(&reference).await
+                .map_err(|error| ToolError::Execution(error.to_string()))?;
+            if artifact.metadata.validation != ArtifactValidation::Validated {
+                return Err(ToolError::InvalidArguments {
+                    tool_name: "google.email.get".into(),
+                    errors: vec!["email reference is not validated".into()],
+                });
+            }
+            let message_id = artifact.value.get("message_id").and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| ToolError::Execution("Email reference has no message_id".into()))?;
+            let connection_id = artifact.value.get("connection_id").and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| ToolError::Execution("Email reference has no connection_id".into()))?;
+            if arguments.get("connection_id").and_then(Value::as_str)
+                .is_some_and(|provided| provided != connection_id) {
+                return Err(ToolError::InvalidArguments {
+                    tool_name: "google.email.get".into(),
+                    errors: vec!["connection_id does not match the email reference".into()],
+                });
+            }
+            arguments.as_object_mut().expect("arguments cloned from object").insert(
+                "connection_id".into(), Value::String(connection_id.to_owned())
+            );
+            message_id
+        } else {
+            args.get("message_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| ToolError::InvalidArguments {
+                    tool_name: "google.email.get".into(),
+                    errors: vec!["Provide either message_id or an email artifact reference".into()],
+                })?
+        };
+        if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Err(ToolError::InvalidArguments {
+                tool_name: "google.email.get".into(),
+                errors: vec!["message_id contains invalid characters".into()],
+            });
+        }
+        let authorized = authorize(runtime, context, &arguments, false).await?;
         let token = access_token(runtime, &authorized).await?;
         let message = gmail_request(
             &token,
