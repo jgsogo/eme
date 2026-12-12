@@ -2,7 +2,7 @@
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubPullRequestFiles { runtime: Option<GitHubRuntimeConfig> }
 impl GitHubPullRequestFiles { pub(crate) fn new(runtime: Option<GitHubRuntimeConfig>) -> Self { Self { runtime } } }
@@ -17,6 +17,7 @@ impl Tool for GitHubPullRequestFiles {
         if !valid_repository(repository){return Err(ToolError::Execution("repository must be owner/name".into()))}
         let client=runtime.client_for_repository(user_id,repository,false).await.map_err(execution)?;
         let files:Vec<Value>=client.get(&format!("/repos/{repository}/pulls/{number}/files?per_page=100")).await.map_err(execution)?;
+        audit::record(context, user_id, repository, "pull_request.list_files", false);
         Ok(json!({"repository":repository,"pull_request_number":number,"files":files}).to_string())
     }
 }
