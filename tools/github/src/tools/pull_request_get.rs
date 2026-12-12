@@ -1,5 +1,5 @@
 //! Read a pull request after EME policy authorization.
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -41,6 +41,7 @@ impl Tool for GitHubPullRequestGet {
             .get(&format!("/repos/{repository}/pulls/{number}"))
             .await
             .map_err(execution)?;
+        audit::record(context, user_id, repository, "pull_request.get", false);
         Ok(json!({"repository":repository,"pull_request":pr}).to_string())
     }
 }
