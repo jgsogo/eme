@@ -1,6 +1,6 @@
 //! User-scoped discovery of GitHub App installations and repositories.
 
-use reqwest::Client;
+use reqwest::{Client, redirect::Policy};
 use serde::Deserialize;
 
 use crate::GitHubError;
@@ -57,21 +57,27 @@ impl GitHubUserClient {
         }
         let http = Client::builder()
             .user_agent("EME-AI-Platform")
+            .redirect(Policy::none())
             .https_only(true)
             .build()?;
         Ok(Self { http, token })
     }
 
     pub async fn installations(&self) -> Result<Vec<GitHubInstallation>, GitHubError> {
-        let response = self
-            .http
-            .get(format!("{API_ROOT}/user/installations?per_page=100"))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .send()
-            .await?;
-        Ok(decode::<InstallationList>(response).await?.installations)
+        let mut output = Vec::new();
+        for page in 1..=100 {
+            let response = self.http
+                .get(format!("{API_ROOT}/user/installations?per_page=100&page={page}"))
+                .bearer_auth(&self.token)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .send().await?;
+            let values = decode::<InstallationList>(response).await?.installations;
+            let count = values.len();
+            output.extend(values);
+            if count < 100 { return Ok(output); }
+        }
+        Err(GitHubError::Configuration("GitHub installation pagination exceeded 100 pages".into()))
     }
 
     pub async fn installation_repositories(
@@ -79,21 +85,22 @@ impl GitHubUserClient {
         installation_id: u64,
     ) -> Result<Vec<GitHubRepository>, GitHubError> {
         if installation_id == 0 {
-            return Err(GitHubError::Configuration(
-                "installation ID must be positive".into(),
-            ));
+            return Err(GitHubError::Configuration("installation ID must be positive".into()));
         }
-        let response = self
-            .http
-            .get(format!(
-                "{API_ROOT}/user/installations/{installation_id}/repositories?per_page=100"
-            ))
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .send()
-            .await?;
-        Ok(decode::<RepositoryList>(response).await?.repositories)
+        let mut output = Vec::new();
+        for page in 1..=100 {
+            let response = self.http
+                .get(format!("{API_ROOT}/user/installations/{installation_id}/repositories?per_page=100&page={page}"))
+                .bearer_auth(&self.token)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .send().await?;
+            let values = decode::<RepositoryList>(response).await?.repositories;
+            let count = values.len();
+            output.extend(values);
+            if count < 100 { return Ok(output); }
+        }
+        Err(GitHubError::Configuration("GitHub repository pagination exceeded 100 pages".into()))
     }
 }
 
