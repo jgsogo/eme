@@ -6,7 +6,7 @@ use agent_runtime::ToolContext;
 use agent_service::{rebuild_tool_context, resolve_user_owner, FamilyService, RunId, RunManager};
 use agent_storage::{
     ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore, SqliteExecutionStore,
-    StoredRun, StoredRunStatus, UserId, UserIdentityStore,
+    StoredRun, StoredRunStatus, UserIdentityStore,
 };
 use tasks_tool::TaskRegistry;
 use tracing::{info, warn};
@@ -148,12 +148,9 @@ async fn rebuild_api_run_context(
     let Some(owner) = owners.get(&run_id) else {
         return Ok(None);
     };
-    let user_id = UserId::from_str(owner)
-        .map_err(|error| format!("invalid persisted run owner: {error}"))?;
-    let telegram_id = identities
-        .find_identity_for_user("telegram", user_id)
-        .map_err(|error| format!("resolving API run owner's Telegram identity: {error}"))?
-        .map(|identity| identity.subject);
+    let Some((user_id, telegram_id)) = resolve_user_owner(owner, identities)? else {
+        return Ok(None);
+    };
     rebuild_tool_context(
         identities,
         families,
