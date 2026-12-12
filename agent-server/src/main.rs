@@ -81,6 +81,17 @@ async fn shutdown_signal() -> Result<()> {
         .context("waiting for Ctrl+C")
 }
 
+async fn stop_telegram_tasks(tasks: &mut tokio::task::JoinSet<()>) {
+    tasks.abort_all();
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result
+            && !error.is_cancelled()
+        {
+            warn!(%error, "Telegram background task stopped unexpectedly");
+        }
+    }
+}
+
 async fn wait_for_active_runs(manager: &RunManager) {
     let deadline = tokio::time::Instant::now() + RUN_DRAIN_TIMEOUT;
 
@@ -502,6 +513,7 @@ async fn main() -> Result<()> {
             }
             info!("shutdown signal received; stopping scheduled work and draining HTTP requests");
             task_scheduler.shutdown().await;
+            stop_telegram_tasks(&mut telegram_tasks).await;
             server_handle.stop(true).await;
             server.await
         }
@@ -509,15 +521,7 @@ async fn main() -> Result<()> {
 
     // Stop inbound Telegram processing after the HTTP listener has stopped.
     // Runs already submitted by the adapter remain tracked by RunManager.
-    telegram_tasks.abort_all();
-    while let Some(result) = telegram_tasks.join_next().await {
-        if let Err(error) = result
-            && !error.is_cancelled()
-        {
-            warn!(%error, "Telegram background task stopped unexpectedly");
-        }
-    }
-
+    stop_telegram_tasks(&mut telegram_tasks).await;
     wait_for_active_runs(&manager).await;
 
     if let Some(pruner) = artifact_pruner {
