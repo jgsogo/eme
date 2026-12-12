@@ -2,13 +2,13 @@
 
 use std::{collections::HashMap, str::FromStr};
 
-use agent_runtime::{FamilyContext, ToolContext};
-use agent_service::{FamilyService, RunId, RunManager};
+use agent_runtime::ToolContext;
+use agent_service::{rebuild_tool_context, resolve_user_owner, FamilyService, RunId, RunManager};
 use agent_storage::{
     ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore, SqliteExecutionStore,
     StoredRun, StoredRunStatus, UserId, UserIdentityStore,
 };
-use tasks_tool::{Task, TaskRegistry};
+use tasks_tool::TaskRegistry;
 use tracing::{info, warn};
 
 /// Requeues durable runs that can be safely resumed with freshly reconstructed
@@ -61,7 +61,7 @@ pub(super) async fn recover_interrupted_runs(
             .await
             {
                 Ok(Some(context)) => Some(context),
-                Ok(None) => match rebuild_api_run_context(run.id, &run_owners, identities) {
+                Ok(None) => match rebuild_api_run_context(run.id, &run_owners, identities, families).await {
                     Ok(context) => context,
                     Err(error) => {
                         skipped += 1;
@@ -115,108 +115,59 @@ async fn rebuild_context(
     };
     let conversation_id = ConversationId::from_str(&conversation_id.to_string())
         .map_err(|error| error.to_string())?;
-    let conversation = match conversations.get(conversation_id) {
-        Ok(conversation) => conversation,
-        // A removed conversation no longer grants the authority it once did.
-        Err(error) => return Err(format!("could not load owning conversation: {error}")),
-    };
+    let conversation = conversations
+        .get(conversation_id)
+        .map_err(|error| format!("could not load owning conversation: {error}"))?;
 
-    let Some(subject) = conversation
-        .owner
-        .strip_prefix("telegram:")
-        .filter(|subject| !subject.is_empty())
+    let Some((user_id, telegram_id)) =
+        resolve_user_owner(&conversation.owner, identities)?
     else {
         return Ok(None);
     };
-    let identity = match identities
-        .find_identity("telegram", subject)
-        .map_err(|error| error.to_string())?
-    {
-        Some(identity) => identity,
-        None => return Ok(None),
-    };
-    let user = match identities
-        .get_user(identity.user_id)
-        .map_err(|error| error.to_string())?
-    {
-        Some(user) => user,
-        None => return Ok(None),
-    };
 
-    let family = match conversation.selected_family_id {
-        Some(family_id) => {
-            let mut context = match families
-                .context_for_member(identity.user_id, family_id)
-                .await
-            {
-                Ok(context) => context,
-                // Membership may have changed since the interrupted run began.
-                Err(error) => {
-                    return Err(format!("selected family is no longer authorized: {error}"));
-                }
-            };
-            enrich_family_context(&mut context, identities)?;
-            Some(context)
-        }
-        None => None,
-    };
-
-    // Re-resolve every current family membership rather than restoring the
-    // roster captured by the interrupted process.
-    let mut family_contexts = families
-        .contexts_for_member(identity.user_id)
-        .await
-        .map_err(|error| error.to_string())?;
-    for context in &mut family_contexts {
-        enrich_family_context(context, identities)?;
-    }
-
-    Ok(Some(ToolContext {
-        user_id: Some(identity.user_id.to_string()),
-        timezone: user.timezone,
-        telegram_id: Some(identity.subject),
-        family,
-        families: family_contexts,
-        conversation_id: Some(conversation_id.to_string()),
-        ..ToolContext::default()
-    }))
+    rebuild_tool_context(
+        identities,
+        families,
+        user_id,
+        telegram_id,
+        conversation.selected_family_id,
+        Some(conversation_id.to_string()),
+        true,
+    )
+    .await
 }
 
-/// Rebuilds the minimal context used by direct /runs submissions. The
-/// authenticated EME user ID is stored separately from the checkpoint and is
-/// resolved against the current identity/profile store on every restart.
-fn rebuild_api_run_context(
+/// Rebuilds the minimal context used by direct /runs submissions from their
+/// separately persisted authenticated EME user ID.
+async fn rebuild_api_run_context(
     run_id: uuid::Uuid,
     owners: &HashMap<uuid::Uuid, String>,
     identities: &FileUserIdentityStore,
+    families: &FamilyService,
 ) -> Result<Option<ToolContext>, String> {
     let Some(owner) = owners.get(&run_id) else {
         return Ok(None);
     };
     let user_id = UserId::from_str(owner)
         .map_err(|error| format!("invalid persisted run owner: {error}"))?;
-    if identities
-        .get_user(user_id)
-        .map_err(|error| format!("loading API run owner profile: {error}"))?
-        .is_none()
-    {
-        return Ok(None);
-    }
     let telegram_id = identities
         .find_identity_for_user("telegram", user_id)
         .map_err(|error| format!("resolving API run owner's Telegram identity: {error}"))?
         .map(|identity| identity.subject);
-
-    Ok(Some(ToolContext {
-        user_id: Some(user_id.to_string()),
+    rebuild_tool_context(
+        identities,
+        families,
+        user_id,
         telegram_id,
-        ..ToolContext::default()
-    }))
+        None,
+        None,
+        false,
+    )
+    .await
 }
 
-/// Rebuilds context for a conversation-less scheduled run. The task/run
-/// association is durable; the task definition supplies the current principal
-/// and family selection, while profile and membership data are reloaded live.
+/// Resolves a scheduled run through its durable task/run association, then
+/// delegates profile and authorization reconstruction to the shared resolver.
 async fn rebuild_task_context(
     run_id: RunId,
     manager: &RunManager,
@@ -224,7 +175,7 @@ async fn rebuild_task_context(
     identities: &FileUserIdentityStore,
     families: &FamilyService,
 ) -> Result<Option<ToolContext>, String> {
-    let mut matched_task: Option<Task> = None;
+    let mut matched_task = None;
     for task in tasks.snapshot() {
         let task_runs = manager
             .task_runs(task.id)
@@ -240,81 +191,20 @@ async fn rebuild_task_context(
     let Some(task) = matched_task else {
         return Ok(None);
     };
-
-    // Current task definitions use stable EME user IDs. Resolve legacy
-    // transport-scoped IDs for tasks created before the identity migration.
-    let (user_id, telegram_id) = match UserId::from_str(&task.user_id) {
-        Ok(user_id) => {
-            let telegram_id = identities
-                .find_identity_for_user("telegram", user_id)
-                .map_err(|error| format!("resolving task owner's Telegram identity: {error}"))?
-                .map(|identity| identity.subject);
-            (user_id, telegram_id)
-        }
-        Err(_) => {
-            let subject = task
-                .user_id
-                .strip_prefix("telegram:")
-                .filter(|subject| !subject.is_empty())
-                .ok_or_else(|| "task owner identifier is invalid".to_owned())?;
-            let identity = identities
-                .find_identity("telegram", subject)
-                .map_err(|error| format!("resolving legacy task owner identity: {error}"))?
-                .ok_or_else(|| "legacy task owner identity no longer exists".to_owned())?;
-            (identity.user_id, Some(identity.subject))
-        }
-    };
-    let Some(user) = identities
-        .get_user(user_id)
-        .map_err(|error| format!("loading task owner profile: {error}"))?
-    else {
+    let Some((user_id, telegram_id)) = resolve_user_owner(&task.user_id, identities)? else {
         return Ok(None);
     };
 
-    let family = match task.family_id {
-        Some(family_id) => {
-            let mut context = families
-                .context_for_member(user_id, family_id)
-                .await
-                .map_err(|error| {
-                    format!("selected task family is no longer authorized: {error}")
-                })?;
-            enrich_family_context(&mut context, identities)?;
-            Some(context)
-        }
-        None => None,
-    };
-    let family_contexts = family.iter().cloned().collect();
-
-    Ok(Some(ToolContext {
-        user_id: Some(user_id.to_string()),
-        timezone: user.timezone,
+    rebuild_tool_context(
+        identities,
+        families,
+        user_id,
         telegram_id,
-        family,
-        families: family_contexts,
-        ..ToolContext::default()
-    }))
-}
-
-fn enrich_family_context(
-    context: &mut FamilyContext,
-    identities: &FileUserIdentityStore,
-) -> Result<(), String> {
-    for member in &mut context.members {
-        let member_id = UserId::from_str(&member.user_id).map_err(|error| error.to_string())?;
-        member.telegram_id = identities
-            .find_identity_for_user("telegram", member_id)
-            .map_err(|error| error.to_string())?
-            .map(|identity| identity.subject);
-        if let Some(user) = identities
-            .get_user(member_id)
-            .map_err(|error| error.to_string())?
-        {
-            member.name = user.display_name;
-            member.birthday = user.birthday;
-        }
-    }
-    Ok(())
+        task.family_id,
+        None,
+        false,
+    )
+    .await
 }
 
 #[cfg(test)]
