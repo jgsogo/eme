@@ -22,7 +22,8 @@
    <section id="google-integration-panel" data-integration-panel="google">
     <div class="integration-details-heading"><div><h3 id="google-integration-title">Google Workspace</h3><p class="hint">Connect Google accounts for Calendar and Gmail. Choose whether EME can read data only or also make changes.</p></div></div>
     <div class="integration-actions">
-     <label class="integration-field" for="google-connect-access"><span>Google permission</span><select id="google-connect-access"><option value="read_only">Read emails and events</option><option value="read_write">Read and write emails and events</option></select></label>
+     <label class="integration-field" for="google-connect-service"><span>Google service</span><select id="google-connect-service"><option value="calendar">Google Calendar</option><option value="gmail">Gmail</option></select></label>
+     <label class="integration-field" for="google-connect-access"><span>EME access</span><select id="google-connect-access"><option value="read_only">Read-only</option><option value="read_write">Read and write</option></select></label>
      <button type="button" id="google-connect">Connect Google</button>
     </div>
     <div class="integration-list-filter"><label for="google-search">Filter accounts and calendars</label><input id="google-search" type="search" placeholder="Account or calendar name…" autocomplete="off"></div>
