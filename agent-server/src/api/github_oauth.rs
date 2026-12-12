@@ -632,6 +632,14 @@ impl GitHubAccessProvider for GitHubServerAccessProvider {
             .filter(|entry| entry.read_enabled && (!write || entry.write_enabled))
             .collect::<Vec<_>>();
         if selected.len() != 1 {
+            tracing::warn!(
+                audit_event = "github_agent_access_denied",
+                user_id,
+                repository,
+                write,
+                matches = selected.len(),
+                "GitHub repository access denied"
+            );
             return Err(github_tool::GitHubError::Configuration(
                 if selected.is_empty() { "repository is not selected or the requested access is not granted".into() }
                 else { "repository is selected through multiple GitHub connections; remove the duplicate selection".into() }
