@@ -1,4 +1,4 @@
-name = "google.search_emails"
+name = "google.email.search"
 description = "Search messages in the user's connected Gmail account using Gmail search syntax. Returns message IDs, thread IDs, snippets and common headers. Supply connection_id when more than one Gmail account is connected."
 [parameters]
 type = "object"
