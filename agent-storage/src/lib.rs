@@ -16,8 +16,8 @@ mod external_connection;
 mod family;
 mod family_invitation;
 mod family_invitation_memory;
-mod github_repository_access;
 mod family_memory;
+mod github_repository_access;
 mod identity;
 mod memory;
 mod sqlite_artifact;
@@ -50,8 +50,10 @@ pub use family_invitation::{
     InvitationTargetIdentity, InvitationToken,
 };
 pub use family_invitation_memory::InMemoryFamilyInvitationStore;
-pub use github_repository_access::{GitHubRepositoryAccess, GitHubRepositoryAccessError, SqliteGitHubRepositoryStore};
 pub use family_memory::InMemoryFamilyStore;
+pub use github_repository_access::{
+    GitHubRepositoryAccess, GitHubRepositoryAccessError, SqliteGitHubRepositoryStore,
+};
 pub use identity::{
     FileUserIdentityStore, IdentityStoreError, InMemoryUserIdentityStore, User, UserId,
     UserIdentity, UserIdentityStore,
