@@ -1,0 +1,13 @@
+[package]
+name = "github-tool"
+version = "0.1.0"
+edition = "2024"
+description = "GitHub App authentication and API primitives for EME integrations."
+
+[dependencies]
+base64 = { workspace = true }
+reqwest = { workspace = true }
+ring = "0.17.14"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
