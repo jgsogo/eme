@@ -55,7 +55,7 @@ impl GitHubClient {
         path: &str,
         body: Option<Value>,
     ) -> Result<T, GitHubError> {
-        if !path.starts_with('/') || path.starts_with("//") || path.contains('#') || path.contains('\\\\')
+        if !path.starts_with('/') || path.starts_with("//") || path.contains('#') || path.contains('\\')
             || path.split('?').next().unwrap_or(path).split('/').any(|part| part == "." || part == "..")
         {
             return Err(GitHubError::Configuration(
