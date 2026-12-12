@@ -213,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_requests_show_consent_without_inheriting_old_scopes() {
+    fn authorization_requests_incrementally_request_google_service_scopes() {
         let url = authorization_url(CalendarScope::ReadOnly);
 
         assert_eq!(query_parameter(&url, "prompt").as_deref(), Some("consent"));
@@ -229,11 +229,8 @@ mod tests {
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS_READONLY));\n        assert!(scopes.contains(GMAIL_READONLY));
-        assert!(
-            !scopes
-                .split_whitespace()
-                .any(|scope| scope == CALENDAR_EVENTS)
-        );
+        assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS));
+        assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_MODIFY));
     }
 
     #[test]
@@ -243,10 +240,7 @@ mod tests {
 
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS));\n        assert!(scopes.contains(GMAIL_MODIFY));
-        assert!(
-            !scopes
-                .split_whitespace()
-                .any(|scope| scope == CALENDAR_EVENTS_READONLY)
-        );
+        assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS_READONLY));
+        assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_READONLY));
     }
 }
