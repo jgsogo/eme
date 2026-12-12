@@ -1,0 +1,19 @@
+name = "google.send_email"
+description = "Send an email from the user's connected Gmail account. Requires read/write Gmail permission, including the Gmail send scope. This is an external side effect: only call when the user explicitly asks to send the message. Supply connection_id when multiple Gmail accounts are connected."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["to", "body"]
+[parameters.properties.to]
+type = "string"
+format = "email"
+[parameters.properties.subject]
+type = "string"
+maxLength = 998
+[parameters.properties.body]
+type = "string"
+minLength = 1
+maxLength = 1000000
+[parameters.properties.connection_id]
+type = "string"
+description = "Optional EME Google connection ID when multiple Gmail accounts are connected."
