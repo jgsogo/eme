@@ -36,8 +36,12 @@ impl SqliteGitHubRepositoryStore {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
-        db.execute_batch(include_str!("../migrations/0005_github_repository_access.sql"))?;
-        Ok(Self { db: Arc::new(Mutex::new(db)) })
+        db.execute_batch(include_str!(
+            "../migrations/0005_github_repository_access.sql"
+        ))?;
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+        })
     }
 
     /// Replace the selected repositories for one installation atomically.
@@ -49,13 +53,15 @@ impl SqliteGitHubRepositoryStore {
         installation_id: u64,
         repositories: Vec<GitHubRepositoryAccess>,
     ) -> Result<(), GitHubRepositoryAccessError> {
-        if installation_id == 0 || repositories.iter().any(|repo| {
-            repo.connection_id != connection_id
-                || repo.installation_id != installation_id
-                || repo.repository_id == 0
-                || !valid_full_name(&repo.repository_full_name)
-                || (repo.write_enabled && !repo.read_enabled)
-        }) {
+        if installation_id == 0
+            || repositories.iter().any(|repo| {
+                repo.connection_id != connection_id
+                    || repo.installation_id != installation_id
+                    || repo.repository_id == 0
+                    || !valid_full_name(&repo.repository_full_name)
+                    || (repo.write_enabled && !repo.read_enabled)
+            })
+        {
             return Err(GitHubRepositoryAccessError::InvalidPolicy);
         }
         let mut db = self.db.lock().await;
@@ -95,15 +101,20 @@ impl SqliteGitHubRepositoryStore {
              FROM github_repository_access WHERE owner_id=?1 AND connection_id=?2
              ORDER BY repository_full_name COLLATE NOCASE"
         ).map_err(backend)?;
-        let rows = statement.query_map(params![owner.to_string(), connection_id.to_string()], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, bool>(3)?,
-                row.get::<_, bool>(4)?,
-            ))
-        }).map_err(backend)?;
+        let rows = statement
+            .query_map(
+                params![owner.to_string(), connection_id.to_string()],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, bool>(3)?,
+                        row.get::<_, bool>(4)?,
+                    ))
+                },
+            )
+            .map_err(backend)?;
         rows.map(|row| {
             let (installation_id, repository_id, repository_full_name, read_enabled, write_enabled) = row.map_err(backend)?;
             Ok(GitHubRepositoryAccess {
@@ -128,18 +139,27 @@ impl SqliteGitHubRepositoryStore {
              FROM github_repository_access WHERE owner_id=?1 AND repository_full_name=?2 COLLATE NOCASE
              ORDER BY connection_id"
         ).map_err(backend)?;
-        let rows = statement.query_map(params![owner.to_string(), full_name], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, bool>(4)?,
-                row.get::<_, bool>(5)?,
-            ))
-        }).map_err(backend)?;
+        let rows = statement
+            .query_map(params![owner.to_string(), full_name], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, bool>(4)?,
+                    row.get::<_, bool>(5)?,
+                ))
+            })
+            .map_err(backend)?;
         rows.map(|row| {
-            let (connection, installation_id, repository_id, repository_full_name, read_enabled, write_enabled) = row.map_err(backend)?;
+            let (
+                connection,
+                installation_id,
+                repository_id,
+                repository_full_name,
+                read_enabled,
+                write_enabled,
+            ) = row.map_err(backend)?;
             Ok(GitHubRepositoryAccess {
                 connection_id: ExternalConnectionId::from_str(&connection)
                     .map_err(|error| GitHubRepositoryAccessError::Backend(error.to_string()))?,
@@ -149,7 +169,8 @@ impl SqliteGitHubRepositoryStore {
                 read_enabled,
                 write_enabled,
             })
-        }).collect()
+        })
+        .collect()
     }
 
     pub async fn remove_connection(
@@ -157,10 +178,14 @@ impl SqliteGitHubRepositoryStore {
         owner: UserId,
         connection_id: ExternalConnectionId,
     ) -> Result<(), GitHubRepositoryAccessError> {
-        self.db.lock().await.execute(
-            "DELETE FROM github_repository_access WHERE owner_id=?1 AND connection_id=?2",
-            params![owner.to_string(), connection_id.to_string()],
-        ).map_err(backend)?;
+        self.db
+            .lock()
+            .await
+            .execute(
+                "DELETE FROM github_repository_access WHERE owner_id=?1 AND connection_id=?2",
+                params![owner.to_string(), connection_id.to_string()],
+            )
+            .map_err(backend)?;
         Ok(())
     }
 
@@ -175,12 +200,28 @@ impl SqliteGitHubRepositoryStore {
         if repository_id == 0 || (write_enabled && !read_enabled) {
             return Err(GitHubRepositoryAccessError::InvalidPolicy);
         }
-        let changed = self.db.lock().await.execute(
-            "UPDATE github_repository_access SET read_enabled=?1,write_enabled=?2,updated_at=?3
+        let changed = self
+            .db
+            .lock()
+            .await
+            .execute(
+                "UPDATE github_repository_access SET read_enabled=?1,write_enabled=?2,updated_at=?3
              WHERE owner_id=?4 AND connection_id=?5 AND repository_id=?6",
-            params![read_enabled, write_enabled, chrono::Utc::now().to_rfc3339(), owner.to_string(), connection_id.to_string(), repository_id as i64],
-        ).map_err(backend)?;
-        if changed == 0 { Err(GitHubRepositoryAccessError::NotFound) } else { Ok(()) }
+                params![
+                    read_enabled,
+                    write_enabled,
+                    chrono::Utc::now().to_rfc3339(),
+                    owner.to_string(),
+                    connection_id.to_string(),
+                    repository_id as i64
+                ],
+            )
+            .map_err(backend)?;
+        if changed == 0 {
+            Err(GitHubRepositoryAccessError::NotFound)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -213,29 +254,52 @@ mod tests {
         let store = SqliteGitHubRepositoryStore::open(&path).unwrap();
         let owner = UserId::new();
         let connection = ExternalConnectionId::new();
-        store.replace_selection(owner, connection, 42, vec![GitHubRepositoryAccess {
-            connection_id: connection,
-            installation_id: 42,
-            repository_id: 1001,
-            repository_full_name: "octo/hello-world".into(),
-            read_enabled: true,
-            write_enabled: false,
-        }]).await.unwrap();
+        store
+            .replace_selection(
+                owner,
+                connection,
+                42,
+                vec![GitHubRepositoryAccess {
+                    connection_id: connection,
+                    installation_id: 42,
+                    repository_id: 1001,
+                    repository_full_name: "octo/hello-world".into(),
+                    read_enabled: true,
+                    write_enabled: false,
+                }],
+            )
+            .await
+            .unwrap();
 
-        let selected = store.find_by_full_name(owner, "OCTO/HELLO-WORLD").await.unwrap();
+        let selected = store
+            .find_by_full_name(owner, "OCTO/HELLO-WORLD")
+            .await
+            .unwrap();
         assert_eq!(selected.len(), 1);
         assert!(selected[0].read_enabled);
         assert!(!selected[0].write_enabled);
 
-        store.update_access(owner, connection, 1001, true, true).await.unwrap();
+        store
+            .update_access(owner, connection, 1001, true, true)
+            .await
+            .unwrap();
         let updated = store.list_for_connection(owner, connection).await.unwrap();
         assert_eq!(updated.len(), 1);
         assert!(updated[0].write_enabled);
 
-        let other_user = store.find_by_full_name(UserId::new(), "octo/hello-world").await.unwrap();
+        let other_user = store
+            .find_by_full_name(UserId::new(), "octo/hello-world")
+            .await
+            .unwrap();
         assert!(other_user.is_empty());
         store.remove_connection(owner, connection).await.unwrap();
-        assert!(store.find_by_full_name(owner, "octo/hello-world").await.unwrap().is_empty());
+        assert!(
+            store
+                .find_by_full_name(owner, "octo/hello-world")
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         drop(store);
         let _ = std::fs::remove_file(path);
@@ -247,15 +311,25 @@ mod tests {
         let store = SqliteGitHubRepositoryStore::open(&path).unwrap();
         let owner = UserId::new();
         let connection = ExternalConnectionId::new();
-        let result = store.replace_selection(owner, connection, 42, vec![GitHubRepositoryAccess {
-            connection_id: connection,
-            installation_id: 42,
-            repository_id: 1001,
-            repository_full_name: "octo/hello-world".into(),
-            read_enabled: false,
-            write_enabled: true,
-        }]).await;
-        assert!(matches!(result, Err(GitHubRepositoryAccessError::InvalidPolicy)));
+        let result = store
+            .replace_selection(
+                owner,
+                connection,
+                42,
+                vec![GitHubRepositoryAccess {
+                    connection_id: connection,
+                    installation_id: 42,
+                    repository_id: 1001,
+                    repository_full_name: "octo/hello-world".into(),
+                    read_enabled: false,
+                    write_enabled: true,
+                }],
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(GitHubRepositoryAccessError::InvalidPolicy)
+        ));
         drop(store);
         let _ = std::fs::remove_file(path);
     }
