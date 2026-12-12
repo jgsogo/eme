@@ -368,4 +368,41 @@ mod context_tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
+    #[tokio::test]
+    async fn resolves_stable_user_owner_without_a_telegram_identity() {
+        let directory = std::env::temp_dir()
+            .join(format!("task-context-non-telegram-{}", Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        let identities = FileUserIdentityStore::open(directory.join("users.json")).unwrap();
+        let user = identities.create_user("API owner", None).unwrap();
+        let family_store: Arc<dyn FamilyStore> = Arc::new(InMemoryFamilyStore::default());
+        let invitations = Arc::new(InMemoryFamilyInvitationStore::new(Arc::clone(
+            &family_store,
+        )));
+        let family_service = FamilyService::new(family_store, invitations);
+        let now = Utc::now();
+        let task = ScheduledTask {
+            id: Uuid::new_v4(),
+            user_id: user.id.to_string(),
+            name: "daily".into(),
+            agent: "assistant".into(),
+            prompt: "prepare report".into(),
+            family_id: None,
+            schedule: None,
+            timezone: "UTC".parse().unwrap(),
+            scheduled_for: now,
+            next_run: now,
+            retry_attempts: 0,
+        };
+
+        let context = task_tool_context(&task, &identities, &family_service)
+            .await
+            .unwrap();
+        assert_eq!(context.user_id.as_deref(), Some(user.id.to_string().as_str()));
+        assert!(context.telegram_id.is_none());
+        assert!(context.family.is_none());
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
 }
