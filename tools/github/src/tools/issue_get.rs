@@ -1,5 +1,5 @@
 //! Read an issue after EME policy authorization.
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -46,6 +46,7 @@ impl Tool for GitHubIssueGet {
                 "the requested number is a pull request, not an issue".into(),
             ));
         }
+        audit::record(context, user_id, repository, "issue.get", false);
         Ok(json!({"repository":repository,"issue":issue}).to_string())
     }
 }
