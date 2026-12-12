@@ -96,7 +96,6 @@ pub async fn exchange_code(
     Ok(serde_json::from_value(value)?)
 }
 
-
 /// Authenticated GitHub account identity returned by GET /user.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubAuthenticatedUser {
@@ -114,7 +113,9 @@ pub async fn refresh_user_token(
     refresh_token: &str,
 ) -> Result<GitHubUserToken, GitHubError> {
     if refresh_token.trim().is_empty() {
-        return Err(GitHubError::Configuration("GitHub refresh token is empty".into()));
+        return Err(GitHubError::Configuration(
+            "GitHub refresh token is empty".into(),
+        ));
     }
     let client = Client::builder()
         .user_agent("EME-AI-Platform")
@@ -130,7 +131,8 @@ pub async fn refresh_user_token(
             "grant_type": "refresh_token",
             "refresh_token": refresh_token
         }))
-        .send().await?;
+        .send()
+        .await?;
     let status = response.status();
     let bytes = response.bytes().await?;
     if !status.is_success() {
@@ -141,7 +143,10 @@ pub async fn refresh_user_token(
     }
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
     if let Some(message) = value.get("error_description").and_then(|v| v.as_str()) {
-        return Err(GitHubError::Api { status: 400, message: message.to_owned() });
+        return Err(GitHubError::Api {
+            status: 400,
+            message: message.to_owned(),
+        });
     }
     Ok(serde_json::from_value(value)?)
 }
@@ -151,7 +156,9 @@ pub async fn fetch_authenticated_user(
     access_token: &str,
 ) -> Result<GitHubAuthenticatedUser, GitHubError> {
     if access_token.trim().is_empty() {
-        return Err(GitHubError::Configuration("GitHub user token is empty".into()));
+        return Err(GitHubError::Configuration(
+            "GitHub user token is empty".into(),
+        ));
     }
     let client = Client::builder()
         .user_agent("EME-AI-Platform")
@@ -230,11 +237,15 @@ mod github_oauth_tests {
         assert_eq!(url.scheme(), "https");
         assert_eq!(url.host_str(), Some("github.com"));
         assert_eq!(
-            url.query_pairs().find(|(key, _)| key == "state").map(|(_, value)| value.into_owned()),
+            url.query_pairs()
+                .find(|(key, _)| key == "state")
+                .map(|(_, value)| value.into_owned()),
             Some("one-time-state".into())
         );
         assert_eq!(
-            url.query_pairs().find(|(key, _)| key == "redirect_uri").map(|(_, value)| value.into_owned()),
+            url.query_pairs()
+                .find(|(key, _)| key == "redirect_uri")
+                .map(|(_, value)| value.into_owned()),
             Some(config.redirect_uri)
         );
     }
