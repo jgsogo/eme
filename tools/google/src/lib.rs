@@ -1,11 +1,12 @@
 //! Google integrations for the agent platform.
 //!
-//! This crate groups tools for Google services. Calendar tools are available
-//! today; Gmail tools can be added here without introducing another crate.
+//! This crate groups tools for Google Calendar and Gmail. Both services share
+//! the user's encrypted Google connection and token-refresh coordinator.
 
 mod artifacts;
 pub(crate) mod calendar;
 mod calendar_list;
+mod gmail;
 mod google_calendar_availability_tool;
 mod google_calendar_list_tool;
 mod google_calendar_write_tools;
@@ -15,9 +16,9 @@ mod token_manager;
 
 pub use calendar_list::{GoogleCalendarSummary, list_calendars, list_calendars_with_access_token};
 pub use oauth::{
-    CalendarScope, GoogleOAuthConfig, GoogleOAuthError, GoogleTokenSet, GoogleUserInfo,
+    CalendarScope, GmailScope, GoogleOAuthConfig, GoogleOAuthError, GoogleTokenSet, GoogleUserInfo,
     PendingAuthorization, authorization_request, exchange_code, fetch_user_info,
-    refresh_access_token, revoke_token,
+    gmail_authorization_request, refresh_access_token, revoke_token,
 };
 pub use runtime::GoogleCalendarRuntimeConfig;
 pub use token_manager::GoogleOAuthTokenManager;
@@ -51,7 +52,23 @@ pub fn register_tools(
     )?;
     registry.register_from_file(
         data_dir.join("calendar_update_event.toml"),
-        google_calendar_write_tools::GoogleCalendarUpdateEvent::new(runtime),
+        google_calendar_write_tools::GoogleCalendarUpdateEvent::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_search.toml"),
+        gmail::GmailSearch::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_get_message.toml"),
+        gmail::GmailGetMessage::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_modify_message.toml"),
+        gmail::GmailModifyMessage::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_send_email.toml"),
+        gmail::GmailSendMessage::new(runtime),
     )?;
 
     Ok(())

@@ -1459,6 +1459,7 @@ dependencies = [
  "agent-service",
  "agent-storage",
  "async-trait",
+ "base64",
  "chrono",
  "chrono-tz",
  "oauth2",

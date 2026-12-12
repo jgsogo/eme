@@ -1,13 +1,13 @@
-//! Runtime dependencies for user-scoped Google Calendar tools.
+//! Runtime dependencies for user-scoped Google Calendar and Gmail tools.
 
 use std::sync::Arc;
 
 use agent_service::GoogleCalendarAccessService;
-use agent_storage::ExternalConnectionId;
+use agent_storage::{ExternalConnectionId, SqliteExternalConnectionStore};
 
 use crate::{GoogleOAuthConfig, GoogleOAuthError, GoogleOAuthTokenManager};
 
-/// Server-composed configuration for Google Calendar tool execution.
+/// Server-composed configuration for Google Workspace tool execution.
 ///
 /// Contains secrets and trusted services; never serialize this value or expose
 /// it to the model.
@@ -15,6 +15,7 @@ use crate::{GoogleOAuthConfig, GoogleOAuthError, GoogleOAuthTokenManager};
 pub struct GoogleCalendarRuntimeConfig {
     pub(crate) oauth: GoogleOAuthConfig,
     pub(crate) access: Arc<GoogleCalendarAccessService>,
+    pub(crate) connections: Arc<SqliteExternalConnectionStore>,
     token_manager: Arc<GoogleOAuthTokenManager>,
 }
 
@@ -22,11 +23,13 @@ impl GoogleCalendarRuntimeConfig {
     pub fn new(
         oauth: GoogleOAuthConfig,
         access: Arc<GoogleCalendarAccessService>,
+        connections: Arc<SqliteExternalConnectionStore>,
         token_manager: Arc<GoogleOAuthTokenManager>,
     ) -> Self {
         Self {
             oauth,
             access,
+            connections,
             token_manager,
         }
     }

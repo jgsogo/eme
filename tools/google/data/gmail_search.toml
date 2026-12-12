@@ -1,0 +1,17 @@
+name = "google.email.search"
+description = "Search messages in the user's connected Gmail account using Gmail search syntax. Returns message IDs, thread IDs, snippets and common headers. Supply connection_id when more than one Gmail account is connected."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["query"]
+[parameters.properties.query]
+type = "string"
+minLength = 1
+description = "Gmail search query, for example from:alice newer_than:7d subject:invoice."
+[parameters.properties.max_results]
+type = "integer"
+minimum = 1
+maximum = 100
+[parameters.properties.connection_id]
+type = "string"
+description = "Optional EME Google connection ID when multiple Gmail accounts are connected."

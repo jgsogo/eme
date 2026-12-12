@@ -20,6 +20,12 @@ use oauth2::{
 use url::Url;
 
 pub use calendar_scope::CalendarScope;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GmailScope {
+    ReadOnly,
+    ReadWrite,
+}
 pub use google_oauth_config::GoogleOAuthConfig;
 pub use google_oauth_error::GoogleOAuthError;
 pub use google_token_set::GoogleTokenSet;
@@ -32,6 +38,9 @@ const CALENDAR_LIST_READONLY: &str =
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const CALENDAR_EVENTS_READONLY: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 const CALENDAR_EVENTS: &str = "https://www.googleapis.com/auth/calendar.events";
+const GMAIL_READONLY: &str = "https://www.googleapis.com/auth/gmail.readonly";
+const GMAIL_MODIFY: &str = "https://www.googleapis.com/auth/gmail.modify";
+const GMAIL_SEND: &str = "https://www.googleapis.com/auth/gmail.send";
 
 fn client_id(config: &GoogleOAuthConfig) -> ClientId {
     ClientId::new(config.client_id.clone())
@@ -82,7 +91,7 @@ pub fn authorization_request(
         .authorize_url(CsrfToken::new_random)
         .add_scope(Scope::new(CALENDAR_LIST_READONLY.to_owned()))
         .add_extra_param("access_type", "offline")
-        .add_extra_param("include_granted_scopes", "false")
+        .add_extra_param("include_granted_scopes", "true")
         .add_extra_param("prompt", "consent")
         .add_scope(Scope::new("openid".to_owned()))
         .add_scope(Scope::new("email".to_owned()))
@@ -92,6 +101,39 @@ pub fn authorization_request(
             request.add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned()))
         }
         CalendarScope::ReadWrite => request.add_scope(Scope::new(CALENDAR_EVENTS.to_owned())),
+    };
+    let (url, state) = request.url();
+    Ok(PendingAuthorization {
+        authorization_url: url,
+        state: state.secret().clone(),
+        pkce_verifier: verifier.secret().clone(),
+    })
+}
+
+/// Build an incremental Gmail authorization request using the shared Google OAuth client.
+pub fn gmail_authorization_request(
+    config: &GoogleOAuthConfig,
+    scope: GmailScope,
+) -> Result<PendingAuthorization, GoogleOAuthError> {
+    let client = BasicClient::new(client_id(config))
+        .set_client_secret(client_secret(config))
+        .set_auth_uri(auth_url()?)
+        .set_token_uri(token_url()?)
+        .set_redirect_uri(redirect_url(config)?);
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let mut request = client
+        .authorize_url(CsrfToken::new_random)
+        .add_scope(Scope::new("openid".to_owned()))
+        .add_scope(Scope::new("email".to_owned()))
+        .add_extra_param("access_type", "offline")
+        .add_extra_param("include_granted_scopes", "true")
+        .add_extra_param("prompt", "consent")
+        .set_pkce_challenge(challenge);
+    request = match scope {
+        GmailScope::ReadOnly => request.add_scope(Scope::new(GMAIL_READONLY.to_owned())),
+        GmailScope::ReadWrite => request
+            .add_scope(Scope::new(GMAIL_MODIFY.to_owned()))
+            .add_scope(Scope::new(GMAIL_SEND.to_owned())),
     };
     let (url, state) = request.url();
     Ok(PendingAuthorization {
@@ -209,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_requests_show_consent_without_inheriting_old_scopes() {
+    fn calendar_authorization_requests_only_calendar_scopes() {
         let url = authorization_url(CalendarScope::ReadOnly);
 
         assert_eq!(query_parameter(&url, "prompt").as_deref(), Some("consent"));
@@ -219,17 +261,48 @@ mod tests {
         );
         assert_eq!(
             query_parameter(&url, "include_granted_scopes").as_deref(),
-            Some("false")
+            Some("true")
         );
 
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS_READONLY));
+        assert!(!scopes.contains(GMAIL_READONLY));
         assert!(
             !scopes
                 .split_whitespace()
                 .any(|scope| scope == CALENDAR_EVENTS)
         );
+        assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_MODIFY));
+    }
+
+    fn gmail_authorization_url(scope: GmailScope) -> Url {
+        let config = GoogleOAuthConfig {
+            client_id: "test-client".to_owned(),
+            client_secret: "test-secret".to_owned(),
+            redirect_uri: "http://localhost:8080/integrations/google/oauth/callback".to_owned(),
+        };
+        gmail_authorization_request(&config, scope)
+            .expect("Gmail authorization URL should be constructed")
+            .authorization_url
+    }
+
+    #[test]
+    fn gmail_read_only_authorization_requests_only_read_scope() {
+        let scopes =
+            query_parameter(&gmail_authorization_url(GmailScope::ReadOnly), "scope").unwrap();
+        assert!(scopes.contains(GMAIL_READONLY));
+        assert!(!scopes.contains(GMAIL_MODIFY));
+        assert!(!scopes.contains(GMAIL_SEND));
+    }
+
+    #[test]
+    fn gmail_read_write_authorization_requests_modify_and_send_scopes() {
+        let scopes =
+            query_parameter(&gmail_authorization_url(GmailScope::ReadWrite), "scope").unwrap();
+        assert!(scopes.contains(GMAIL_MODIFY));
+        assert!(scopes.contains(GMAIL_SEND));
+        assert!(!scopes.contains(GMAIL_READONLY));
     }
 
     #[test]
@@ -239,10 +312,17 @@ mod tests {
 
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS));
+        assert!(!scopes.contains(GMAIL_MODIFY));
+        assert!(!scopes.contains(GMAIL_SEND));
         assert!(
             !scopes
                 .split_whitespace()
                 .any(|scope| scope == CALENDAR_EVENTS_READONLY)
+        );
+        assert!(
+            !scopes
+                .split_whitespace()
+                .any(|scope| scope == GMAIL_READONLY)
         );
     }
 }
