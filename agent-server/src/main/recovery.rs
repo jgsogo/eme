@@ -1,6 +1,6 @@
 //! Reconstructs trusted host context and resumes safe interrupted runs at startup.
 
-use std::str::FromStr;
+use std::{collections::HashMap, str::FromStr};
 
 use agent_runtime::{FamilyContext, ToolContext};
 use agent_service::{FamilyService, RunId, RunManager};
@@ -38,6 +38,12 @@ pub(super) async fn recover_interrupted_runs(
     });
     // Preserve the original admission order when the bounded queue is rebuilt.
     candidates.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+    let run_owners = execution_store
+        .list_run_owners()
+        .await
+        .map_err(anyhow::Error::msg)?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
 
     let mut resumed = 0usize;
     let mut skipped = 0usize;
@@ -46,7 +52,15 @@ pub(super) async fn recover_interrupted_runs(
         let context = match rebuild_context(&run, conversations, identities, families).await {
             Ok(Some(context)) => Some(context),
             Ok(None) => match rebuild_task_context(run_id, manager, tasks, identities, families).await {
-                Ok(context) => context,
+                Ok(Some(context)) => Some(context),
+                Ok(None) => match rebuild_api_run_context(run.id, &run_owners, identities) {
+                    Ok(context) => context,
+                    Err(error) => {
+                        skipped += 1;
+                        warn!(%run_id, %error, "skipping interrupted API run because trusted context reconstruction failed");
+                        continue;
+                    }
+                },
                 Err(error) => {
                     skipped += 1;
                     warn!(%run_id, %error, "skipping interrupted task run because trusted context reconstruction failed");
@@ -156,6 +170,38 @@ async fn rebuild_context(
         family,
         families: family_contexts,
         conversation_id: Some(conversation_id.to_string()),
+        ..ToolContext::default()
+    }))
+}
+
+/// Rebuilds the minimal context used by direct /runs submissions. The
+/// authenticated EME user ID is stored separately from the checkpoint and is
+/// resolved against the current identity/profile store on every restart.
+fn rebuild_api_run_context(
+    run_id: uuid::Uuid,
+    owners: &HashMap<uuid::Uuid, String>,
+    identities: &FileUserIdentityStore,
+) -> Result<Option<ToolContext>, String> {
+    let Some(owner) = owners.get(&run_id) else {
+        return Ok(None);
+    };
+    let user_id = UserId::from_str(owner)
+        .map_err(|error| format!("invalid persisted run owner: {error}"))?;
+    if identities
+        .get_user(user_id)
+        .map_err(|error| format!("loading API run owner profile: {error}"))?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let telegram_id = identities
+        .find_identity_for_user("telegram", user_id)
+        .map_err(|error| format!("resolving API run owner's Telegram identity: {error}"))?
+        .map(|identity| identity.subject);
+
+    Ok(Some(ToolContext {
+        user_id: Some(user_id.to_string()),
+        telegram_id,
         ..ToolContext::default()
     }))
 }
