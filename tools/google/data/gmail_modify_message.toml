@@ -1,4 +1,4 @@
-name = "google.modify_email"
+name = "google.email.modify"
 description = "Add or remove Gmail labels on a message. Requires read/write Gmail permission; read-only connections are rejected before credential access. Supply connection_id when multiple Gmail accounts are connected."
 [parameters]
 type = "object"
