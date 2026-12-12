@@ -84,7 +84,7 @@ pub fn authorization_request(
         .authorize_url(CsrfToken::new_random)
         .add_scope(Scope::new(CALENDAR_LIST_READONLY.to_owned()))
         .add_extra_param("access_type", "offline")
-        .add_extra_param("include_granted_scopes", "true")
+        .add_extra_param("include_granted_scopes", "false")
         .add_extra_param("prompt", "consent")
         .add_scope(Scope::new("openid".to_owned()))
         .add_scope(Scope::new("email".to_owned()))
@@ -223,7 +223,7 @@ mod tests {
         );
         assert_eq!(
             query_parameter(&url, "include_granted_scopes").as_deref(),
-            Some("true")
+            Some("false")
         );
 
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
