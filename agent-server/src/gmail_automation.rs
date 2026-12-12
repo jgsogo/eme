@@ -386,3 +386,48 @@ async fn dispatch_pending(store:&GmailAutomationStore,manager:&RunManager,identi
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temporary_database() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("eme-gmail-automation-{}.sqlite", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn polling_interval_is_bounded_from_five_minutes_to_one_day() {
+        let path = temporary_database();
+        let store = GmailAutomationStore::open(&path).unwrap();
+        assert!(store.set_interval("user", "connection", 299).is_err());
+        assert_eq!(store.set_interval("user", "connection", 300).unwrap().interval_seconds, 300);
+        assert_eq!(store.set_interval("user", "connection", 86_400).unwrap().interval_seconds, 86_400);
+        assert!(store.set_interval("user", "connection", 86_401).is_err());
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn filters_are_user_and_connection_scoped_and_allow_multiple_rules() {
+        let path = temporary_database();
+        let store = GmailAutomationStore::open(&path).unwrap();
+        store.set_interval("user-1", "connection-a", 900).unwrap();
+        for name in ["Invoices", "Important senders"] {
+            store.save_filter("user-1", "connection-a", GmailEmailFilter {
+                id: Uuid::new_v4(), user_id: "user-1".into(), connection_id: "connection-a".into(),
+                name: name.into(), query: "in:inbox".into(), agent: "secretario".into(),
+                prompt: "Process this email".into(), enabled: true,
+            }).unwrap();
+        }
+        store.save_filter("user-2", "connection-a", GmailEmailFilter {
+            id: Uuid::new_v4(), user_id: "user-2".into(), connection_id: "connection-a".into(),
+            name: "Private".into(), query: String::new(), agent: "secretario".into(),
+            prompt: "Private rule".into(), enabled: true,
+        }).unwrap();
+        assert_eq!(store.list_filters("user-1", "connection-a").unwrap().len(), 2);
+        assert_eq!(store.list_filters("user-2", "connection-a").unwrap().len(), 1);
+        assert!(store.list_filters("user-1", "connection-b").unwrap().is_empty());
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+}
