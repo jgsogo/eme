@@ -141,6 +141,130 @@ async fn gmail_request(
         .map_err(|e| ToolError::Execution(format!("Invalid Gmail response: {e}")))
 }
 
+/// Read-only Gmail client used by the server-side incremental synchronizer.
+pub struct GmailPollingClient {
+    runtime: GoogleCalendarRuntimeConfig,
+    context: ToolContext,
+    arguments: Value,
+    token: String,
+    connection_id: ExternalConnectionId,
+}
+
+impl GmailPollingClient {
+    pub async fn new(
+        runtime: GoogleCalendarRuntimeConfig,
+        user_id: &str,
+        connection_id: &str,
+    ) -> Result<Self, String> {
+        let context = ToolContext::new(user_id);
+        let arguments = json!({"connection_id": connection_id});
+        let authorized = authorize(&runtime, &context, &arguments, false)
+            .await.map_err(|error| error.to_string())?;
+        let token = access_token(&runtime, &authorized)
+            .await.map_err(|error| error.to_string())?;
+        Ok(Self {
+            runtime,
+            context,
+            arguments,
+            token,
+            connection_id: authorized.connection_id,
+        })
+    }
+
+    pub fn connection_id(&self) -> String {
+        self.connection_id.to_string()
+    }
+
+    pub async fn profile_history_id(&self) -> Result<String, String> {
+        let profile = gmail_request(&self.token, Method::GET, "profile", &[], None)
+            .await.map_err(|error| error.to_string())?;
+        profile.get("historyId").and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| "Gmail profile response did not contain historyId".to_owned())
+    }
+
+    pub async fn history_since(&self, start_history_id: &str) -> Result<(String, Vec<String>), String> {
+        let mut page_token: Option<String> = None;
+        let mut next_history_id = start_history_id.to_owned();
+        let mut message_ids = std::collections::BTreeSet::new();
+        loop {
+            let mut query = vec![
+                ("startHistoryId", start_history_id.to_owned()),
+                ("historyTypes", "messageAdded".to_owned()),
+                ("maxResults", "500".to_owned()),
+            ];
+            if let Some(token) = &page_token {
+                query.push(("pageToken", token.clone()));
+            }
+            let page = gmail_request(&self.token, Method::GET, "history", &query, None)
+                .await.map_err(|error| error.to_string())?;
+            if let Some(id) = page.get("historyId").and_then(Value::as_str) {
+                next_history_id = id.to_owned();
+            }
+            if let Some(history) = page.get("history").and_then(Value::as_array) {
+                for entry in history {
+                    if let Some(added) = entry.get("messagesAdded").and_then(Value::as_array) {
+                        for item in added {
+                            if let Some(id) = item.pointer("/message/id").and_then(Value::as_str) {
+                                message_ids.insert(id.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            page_token = page.get("nextPageToken").and_then(Value::as_str).map(str::to_owned);
+            if page_token.is_none() { break; }
+        }
+        Ok((next_history_id, message_ids.into_iter().collect()))
+    }
+
+    pub async fn message_metadata(&self, message_id: &str) -> Result<Value, String> {
+        if message_id.is_empty() || !message_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Err("Invalid Gmail message ID".into());
+        }
+        gmail_request(
+            &self.token,
+            Method::GET,
+            &format!("messages/{message_id}"),
+            &[
+                ("format", "metadata".into()),
+                ("metadataHeaders", "From".into()),
+                ("metadataHeaders", "To".into()),
+                ("metadataHeaders", "Cc".into()),
+                ("metadataHeaders", "Subject".into()),
+                ("metadataHeaders", "Date".into()),
+                ("metadataHeaders", "Message-ID".into()),
+            ],
+            None,
+        ).await.map_err(|error| error.to_string())
+    }
+
+    /// Gmail itself evaluates the user's search syntax against this exact message.
+    pub async fn matches_query(&self, message: &Value, query: &str) -> Result<bool, String> {
+        if query.trim().is_empty() { return Ok(true); }
+        let message_id = message.pointer("/payload/headers")
+            .and_then(Value::as_array)
+            .into_iter().flatten()
+            .find(|header| header.get("name").and_then(Value::as_str)
+                .is_some_and(|name| name.eq_ignore_ascii_case("Message-ID")))
+            .and_then(|header| header.get("value").and_then(Value::as_str))
+            .map(|value| value.trim().trim_start_matches('<').trim_end_matches('>'))
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "Gmail message has no Message-ID header; cannot evaluate filter safely".to_owned())?;
+        let search = format!("rfc822msgid:{message_id} ({query})");
+        let result = gmail_request(
+            &self.token,
+            Method::GET,
+            "messages",
+            &[("q", search), ("maxResults", "2".into())],
+            None,
+        ).await.map_err(|error| error.to_string())?;
+        Ok(result.get("messages").and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.get("id").and_then(Value::as_str)
+                == message.get("id").and_then(Value::as_str))))
+    }
+}
+
 pub(crate) struct GmailSearch {
     runtime: Option<GoogleCalendarRuntimeConfig>,
 }
