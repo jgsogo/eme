@@ -1,4 +1,4 @@
-name = "google.send_email"
+name = "google.email.send"
 description = "Send an email from the user's connected Gmail account. Requires read/write Gmail permission, including the Gmail send scope. This is an external side effect: only call when the user explicitly asks to send the message. Supply connection_id when multiple Gmail accounts are connected."
 [parameters]
 type = "object"
