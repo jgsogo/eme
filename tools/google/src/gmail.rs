@@ -213,6 +213,32 @@ impl GmailPollingClient {
         Ok((next_history_id, message_ids.into_iter().collect()))
     }
 
+    pub async fn recent_message_ids(&self, query: &str) -> Result<Vec<String>, String> {
+        let mut page_token: Option<String> = None;
+        let mut message_ids = std::collections::BTreeSet::new();
+        loop {
+            let mut search = vec![
+                ("q", query.to_owned()),
+                ("maxResults", "500".to_owned()),
+            ];
+            if let Some(token) = &page_token {
+                search.push(("pageToken", token.clone()));
+            }
+            let page = gmail_request(&self.token, Method::GET, "messages", &search, None)
+                .await.map_err(|error| error.to_string())?;
+            if let Some(messages) = page.get("messages").and_then(Value::as_array) {
+                for message in messages {
+                    if let Some(id) = message.get("id").and_then(Value::as_str) {
+                        message_ids.insert(id.to_owned());
+                    }
+                }
+            }
+            page_token = page.get("nextPageToken").and_then(Value::as_str).map(str::to_owned);
+            if page_token.is_none() { break; }
+        }
+        Ok(message_ids.into_iter().collect())
+    }
+
     pub async fn message_metadata(&self, message_id: &str) -> Result<Value, String> {
         if message_id.is_empty() || !message_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err("Invalid Gmail message ID".into());
