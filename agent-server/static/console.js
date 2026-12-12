@@ -980,7 +980,7 @@ async function handleTraktIntegrationAction(event){
  }catch(e){if(action==="test"){state.traktTestErrors[profileId]=e.message;await loadTraktProfiles(false).catch(()=>{});renderTraktProfiles()}else{status.textContent=e.message;status.className="hint integration-status-error";status.setAttribute("role","alert")}}finally{button.disabled=false}
 }
 async function connectGoogle(){
- const button=$("google-connect"),status=$("integrations-status"),access=$("google-connect-access").value,popup=window.open("about:blank","eme-google-oauth","popup,width=620,height=760");
+ const button=$("google-connect"),status=$("integrations-status"),access=$("google-connect-access").value,service=$("google-connect-service").value,popup=window.open("about:blank","eme-google-oauth","popup,width=620,height=760");
  if(!popup){status.textContent="Allow pop-ups for this site to connect a Google account.";return}
  button.disabled=true;status.textContent="Preparing Google authorization…";
  let callbackCompleted=false;
@@ -993,7 +993,7 @@ async function connectGoogle(){
  };
  window.addEventListener("message",onOAuthMessage);
  try{
-  const before=state.googleConnections.map(c=>c.id+":"+c.status+":"+c.updated_at+":"+(c.scopes||[]).join(",")).join("|"),auth=await api("/integrations/google/oauth/start",{method:"POST",body:JSON.stringify({access})});
+  const before=state.googleConnections.map(c=>c.id+":"+c.status+":"+c.updated_at+":"+(c.scopes||[]).join(",")).join("|"),auth=await api("/integrations/google/oauth/start",{method:"POST",body:JSON.stringify({access,service})});
   popup.location.href=auth.authorization_url;status.textContent="Complete authorization in the Google window. This page will update automatically.";
   const deadline=Date.now()+auth.expires_in_seconds*1000;
   while(Date.now()<deadline){
