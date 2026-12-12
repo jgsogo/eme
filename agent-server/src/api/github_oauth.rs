@@ -15,7 +15,6 @@ use agent_storage::{
     NewExternalConnection, UserId, UserIdentityStore,
 };
 use chrono::{Duration as ChronoDuration, Utc};
-use google_tool::GoogleOAuthConfig;
 use github_tool::{
     GitHubAccessProvider, GitHubAppConfig, GitHubClient, GitHubOAuthConfig, GitHubRuntimeConfig,
     GitHubUserClient, authorization_url, exchange_code, fetch_authenticated_user,
@@ -492,7 +491,7 @@ async fn disconnect(
         tracing::error!(%error, "could not remove GitHub repository policies");
         return HttpResponse::InternalServerError().finish();
     }
-    state.clients.lock().await.remove_by_connection_installations(connection.id).await;
+    state.clients.remove_by_connection_installations(connection.id).await;
     tracing::info!(audit_event = "github_connection_revoked", user_id = %owner, connection_id = %connection.id, "GitHub connection revoked");
     HttpResponse::NoContent().finish()
 }
