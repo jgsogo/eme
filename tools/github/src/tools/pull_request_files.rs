@@ -1,5 +1,5 @@
 //! List changed files in a pull request.
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -43,6 +43,13 @@ impl Tool for GitHubPullRequestFiles {
             ))
             .await
             .map_err(execution)?;
+        audit::record(
+            context,
+            user_id,
+            repository,
+            "pull_request.list_files",
+            false,
+        );
         Ok(json!({"repository":repository,"pull_request_number":number,"files":files}).to_string())
     }
 }
