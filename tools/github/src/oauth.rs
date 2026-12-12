@@ -214,3 +214,44 @@ pub async fn revoke_user_token(
         message: String::from_utf8_lossy(&body).chars().take(512).collect(),
     })
 }
+
+#[cfg(test)]
+mod github_oauth_tests {
+    use super::*;
+
+    #[test]
+    fn authorization_url_contains_fixed_github_origin_and_csrf_state() {
+        let config = GitHubOAuthConfig {
+            client_id: "client-id".into(),
+            client_secret: "client-secret".into(),
+            redirect_uri: "http://localhost:3000/integrations/github/oauth/callback".into(),
+        };
+        let url = authorization_url(&config, "one-time-state").unwrap();
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("github.com"));
+        assert_eq!(
+            url.query_pairs().find(|(key, _)| key == "state").map(|(_, value)| value.into_owned()),
+            Some("one-time-state".into())
+        );
+        assert_eq!(
+            url.query_pairs().find(|(key, _)| key == "redirect_uri").map(|(_, value)| value.into_owned()),
+            Some(config.redirect_uri)
+        );
+    }
+
+    #[test]
+    fn authorization_url_rejects_missing_state_or_client_configuration() {
+        let config = GitHubOAuthConfig {
+            client_id: "".into(),
+            client_secret: "secret".into(),
+            redirect_uri: "http://localhost:3000/callback".into(),
+        };
+        assert!(authorization_url(&config, "state").is_err());
+        let config = GitHubOAuthConfig {
+            client_id: "client".into(),
+            client_secret: "secret".into(),
+            redirect_uri: "http://localhost:3000/callback".into(),
+        };
+        assert!(authorization_url(&config, "").is_err());
+    }
+}
