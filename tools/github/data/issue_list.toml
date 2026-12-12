@@ -1,0 +1,16 @@
+name = "github.issue.list"
+description = "List issues in a repository selected in the user's GitHub integration. Pull requests are excluded. EME repository read permission is checked before the request."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.state]
+type = "string"
+enum = ["open", "closed", "all"]
+[parameters.properties.limit]
+type = "integer"
+minimum = 1
+maximum = 100

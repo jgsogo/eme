@@ -1,0 +1,13 @@
+name = "github.repository.get_file"
+description = "Read a UTF-8 text file from a repository selected in the user's GitHub integration. EME repository read permission is checked before the request."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "path"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.path]
+type = "string"
+minLength = 1
+description = "Repository-relative file path."

@@ -1,0 +1,16 @@
+name = "github.issue.create"
+description = "Create an issue in a selected repository only when the user's EME repository policy grants write access. GitHub installation permissions alone are not sufficient."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "title"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.title]
+type = "string"
+minLength = 1
+maxLength = 256
+[parameters.properties.body]
+type = "string"
+description = "Optional issue description in Markdown."
