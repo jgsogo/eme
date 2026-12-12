@@ -4,7 +4,7 @@ use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubIssueList {
     runtime: Option<GitHubRuntimeConfig>,
@@ -61,6 +61,7 @@ impl Tool for GitHubIssueList {
             .into_iter()
             .filter(|item| item.get("pull_request").is_none())
             .collect::<Vec<_>>();
+        audit::record(context, user_id, repository, "issue.list", false);
         Ok(json!({"repository":repository,"issues":issues}).to_string())
     }
 }
