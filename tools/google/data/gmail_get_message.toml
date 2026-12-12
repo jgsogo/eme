@@ -1,0 +1,12 @@
+name = "google.email.get"
+description = "Read a Gmail message by its message ID. Returns selected headers, snippet and decoded plain-text body. Supply connection_id when more than one Gmail account is connected."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["message_id"]
+[parameters.properties.message_id]
+type = "string"
+minLength = 1
+[parameters.properties.connection_id]
+type = "string"
+description = "Optional EME Google connection ID when multiple Gmail accounts are connected."

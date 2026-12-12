@@ -22,7 +22,7 @@
    <h3>Available integrations</h3>
    <div class="integration-nav-list">
     <button type="button" class="integration-nav-item active" data-integration="google" aria-current="page" aria-pressed="true">
-     <span class="integration-nav-icon" aria-hidden="true">G</span><span class="integration-nav-copy"><strong>Google Calendar</strong><small id="google-integration-summary">Calendar accounts and sync settings</small></span><span class="integration-nav-chevron" aria-hidden="true">›</span>
+     <span class="integration-nav-icon" aria-hidden="true">G</span><span class="integration-nav-copy"><strong>Google Workspace</strong><small id="google-integration-summary">Calendar and Gmail accounts</small></span><span class="integration-nav-chevron" aria-hidden="true">›</span>
     </button>
     <button type="button" class="integration-nav-item" data-integration="trakt" aria-pressed="false">
      <span class="integration-nav-icon trakt" aria-hidden="true">T</span><span class="integration-nav-copy"><strong>Trakt</strong><small id="trakt-integration-summary">Personal viewing history and ratings</small></span><span class="integration-nav-chevron" aria-hidden="true">›</span>
@@ -32,9 +32,10 @@
   <section class="panel integration-details" aria-label="Integration details">
    <p id="integrations-status" class="hint" role="status" aria-live="polite"></p>
    <section id="google-integration-panel" data-integration-panel="google">
-    <div class="integration-details-heading"><div><h3 id="google-integration-title">Google Calendar</h3><p class="hint">Manage connected Google accounts, choose calendars to sync, and configure EME access and family sharing.</p></div></div>
+    <div class="integration-details-heading"><div><h3 id="google-integration-title">Google Workspace</h3><p class="hint">Connect Google accounts for Calendar and Gmail. Choose whether EME can read data only or also make changes.</p></div></div>
     <div class="integration-actions">
-     <label class="integration-field" for="google-connect-access"><span>Google permission</span><select id="google-connect-access"><option value="read_only">Read events</option><option value="read_write">Read and write events</option></select></label>
+     <label class="integration-field" for="google-connect-service"><span>Google service</span><select id="google-connect-service"><option value="calendar">Google Calendar</option><option value="gmail">Gmail</option></select></label>
+     <label class="integration-field" for="google-connect-access"><span>EME access</span><select id="google-connect-access"><option value="read_only">Read-only</option><option value="read_write">Read and write</option></select></label>
      <button type="button" id="google-connect">Connect Google</button>
     </div>
     <div id="google-connections" class="google-connections"><div class="empty">Loading Google accounts…</div></div>
