@@ -390,7 +390,7 @@ impl Tool for GmailGetMessage {
             arguments.as_object_mut().expect("arguments cloned from object").insert(
                 "connection_id".into(), Value::String(connection_id.to_owned())
             );
-            message_id
+            message_id.to_owned()
         } else {
             args.get("message_id")
                 .and_then(Value::as_str)
@@ -398,7 +398,7 @@ impl Tool for GmailGetMessage {
                 .ok_or_else(|| ToolError::InvalidArguments {
                     tool_name: "google.email.get".into(),
                     errors: vec!["Provide either message_id or an email artifact reference".into()],
-                })?
+                })?.to_owned()
         };
         if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err(ToolError::InvalidArguments {
