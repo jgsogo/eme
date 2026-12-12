@@ -216,7 +216,7 @@ async fn main() -> Result<()> {
             task_registry.clone(),
             meal_planner_store.clone(),
             Arc::clone(&family_store) as Arc<dyn FamilyStore>,
-            google_runtime,
+            google_runtime.clone(),
             media_integration.tools,
             model_catalog_overrides,
         )
@@ -363,6 +363,17 @@ async fn main() -> Result<()> {
         Arc::clone(&family_service),
     );
     info!("task scheduler started");
+    let gmail_automation_store = agent_server::GmailAutomationStore::open(
+        args.data_dir.join("gmail_automations.sqlite"),
+    ).map_err(anyhow::Error::msg).context("opening Gmail automation storage")?;
+    let gmail_automation_worker = agent_server::start_gmail_automation_poller(
+        gmail_automation_store.clone(),
+        google_runtime.clone(),
+        Arc::clone(&artifact_store),
+        manager.clone(),
+        Arc::clone(&identity_store),
+        Arc::clone(&telegram_auth),
+    );
     let mut telegram_tasks = tokio::task::JoinSet::new();
     if let Some((gateway, allowed)) = telegram_gateway {
         // Subscribe before starting the poller so the first update cannot be lost.
@@ -421,6 +432,7 @@ async fn main() -> Result<()> {
             .app_data(web::Data::new(notes_store.clone()))
             .app_data(web::Data::new(books_store.clone()))
             .app_data(web::Data::new(task_registry.clone()))
+            .app_data(web::Data::new(gmail_automation_store.clone()))
             .app_data(web::Data::new(meal_planner_store.clone()))
             .app_data(web::Data::new(google_oauth_state.clone()))
             .app_data(web::Data::new(media_api_state.clone()))
@@ -496,6 +508,7 @@ async fn main() -> Result<()> {
             .service(invitation_page)
             .service(agent_server::auth::auth_api())
             .service(agent_server::google_integrations_api())
+            .service(agent_server::gmail_automations_api())
             .service(agent_server::media_api())
             .service(agent_server::conversations_api())
             .service(agent_server::conversation_artifacts_v2_api())
@@ -535,6 +548,9 @@ async fn main() -> Result<()> {
             server.await
         }
     };
+
+    gmail_automation_worker.abort();
+    let _ = gmail_automation_worker.await;
 
     // Stop inbound Telegram processing after the HTTP listener has stopped.
     // Runs already submitted by the adapter remain tracked by RunManager.
