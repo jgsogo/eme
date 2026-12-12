@@ -8,20 +8,23 @@ use agent_storage::{
     ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore, SqliteExecutionStore,
     StoredRun, StoredRunStatus, UserId, UserIdentityStore,
 };
+use tasks_tool::{Task, TaskRegistry};
 use tracing::{info, warn};
 
 /// Requeues durable runs that can be safely resumed with freshly reconstructed
 /// identity and authorization context.
 ///
-/// Runs without a durable conversation are intentionally left for manual
-/// intervention: their original trusted context is not persisted, so restoring
-/// it from run/checkpoint data would be unsafe.
+/// Conversation runs are resolved from their current owner and selected family.
+/// Conversation-less scheduled runs are resolved from their durable task association
+/// and the current task owner/family configuration. No checkpoint-supplied context
+/// is trusted.
 pub(super) async fn recover_interrupted_runs(
     manager: &RunManager,
     execution_store: &SqliteExecutionStore,
     conversations: &SqliteConversationStore,
     identities: &FileUserIdentityStore,
     families: &FamilyService,
+    tasks: &TaskRegistry,
 ) -> anyhow::Result<()> {
     let mut candidates = execution_store
         .list_runs(None)
@@ -41,17 +44,25 @@ pub(super) async fn recover_interrupted_runs(
     for run in candidates {
         let run_id = RunId::from_uuid(run.id);
         let context = match rebuild_context(&run, conversations, identities, families).await {
-            Ok(Some(context)) => context,
-            Ok(None) => {
-                skipped += 1;
-                warn!(%run_id, "skipping interrupted run because trusted context cannot be reconstructed");
-                continue;
-            }
+            Ok(Some(context)) => Some(context),
+            Ok(None) => match rebuild_task_context(run_id, manager, tasks, identities, families).await {
+                Ok(context) => context,
+                Err(error) => {
+                    skipped += 1;
+                    warn!(%run_id, %error, "skipping interrupted task run because trusted context reconstruction failed");
+                    continue;
+                }
+            },
             Err(error) => {
                 skipped += 1;
                 warn!(%run_id, %error, "skipping interrupted run because trusted context reconstruction failed");
                 continue;
             }
+        };
+        let Some(context) = context else {
+            skipped += 1;
+            warn!(%run_id, "skipping interrupted run because no supported durable owner could be resolved");
+            continue;
         };
 
         match manager.resume(run_id, context).await {
@@ -145,6 +156,86 @@ async fn rebuild_context(
         family,
         families: family_contexts,
         conversation_id: Some(conversation_id.to_string()),
+        ..ToolContext::default()
+    }))
+}
+
+/// Rebuilds context for a conversation-less scheduled run. The task/run
+/// association is durable; the task definition supplies the current principal
+/// and family selection, while profile and membership data are reloaded live.
+async fn rebuild_task_context(
+    run_id: RunId,
+    manager: &RunManager,
+    tasks: &TaskRegistry,
+    identities: &FileUserIdentityStore,
+    families: &FamilyService,
+) -> Result<Option<ToolContext>, String> {
+    let mut matched_task: Option<Task> = None;
+    for task in tasks.snapshot() {
+        let task_runs = manager
+            .task_runs(task.id)
+            .await
+            .map_err(|error| format!("loading task/run associations: {error}"))?;
+        if task_runs.iter().any(|run| run.id == run_id) {
+            if matched_task.is_some() {
+                return Err("run is associated with more than one scheduled task".into());
+            }
+            matched_task = Some(task);
+        }
+    }
+    let Some(task) = matched_task else {
+        return Ok(None);
+    };
+
+    // Current task definitions use stable EME user IDs. Resolve legacy
+    // transport-scoped IDs for tasks created before the identity migration.
+    let (user_id, telegram_id) = match UserId::from_str(&task.user_id) {
+        Ok(user_id) => {
+            let telegram_id = identities
+                .find_identity_for_user("telegram", user_id)
+                .map_err(|error| format!("resolving task owner's Telegram identity: {error}"))?
+                .map(|identity| identity.subject);
+            (user_id, telegram_id)
+        }
+        Err(_) => {
+            let subject = task
+                .user_id
+                .strip_prefix("telegram:")
+                .filter(|subject| !subject.is_empty())
+                .ok_or_else(|| "task owner identifier is invalid".to_owned())?;
+            let identity = identities
+                .find_identity("telegram", subject)
+                .map_err(|error| format!("resolving legacy task owner identity: {error}"))?
+                .ok_or_else(|| "legacy task owner identity no longer exists".to_owned())?;
+            (identity.user_id, Some(identity.subject))
+        }
+    };
+    let Some(user) = identities
+        .get_user(user_id)
+        .map_err(|error| format!("loading task owner profile: {error}"))?
+    else {
+        return Ok(None);
+    };
+
+    let family = match task.family_id {
+        Some(family_id) => {
+            let mut context = families
+                .context_for_member(user_id, family_id)
+                .await
+                .map_err(|error| format!("selected task family is no longer authorized: {error}"))?;
+            enrich_family_context(&mut context, identities)?;
+            Some(context)
+        }
+        None => None,
+    };
+    let family_contexts = family.iter().cloned().collect();
+
+    Ok(Some(ToolContext {
+        user_id: Some(user_id.to_string()),
+        timezone: user.timezone,
+        telegram_id,
+        family,
+        families: family_contexts,
         ..ToolContext::default()
     }))
 }
@@ -284,6 +375,7 @@ mod tests {
             &conversations,
             &identities,
             &families,
+            &TaskRegistry::load(directory.join("tasks")).unwrap(),
         )
         .await
         .unwrap();
