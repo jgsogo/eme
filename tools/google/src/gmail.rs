@@ -157,9 +157,11 @@ impl GmailPollingClient {
         let context = ToolContext::new(user_id);
         let arguments = json!({"connection_id": connection_id});
         let authorized = authorize(&runtime, &context, &arguments, false)
-            .await.map_err(|error| error.to_string())?;
+            .await
+            .map_err(|error| error.to_string())?;
         let token = access_token(&runtime, &authorized)
-            .await.map_err(|error| error.to_string())?;
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(Self {
             token,
             connection_id: authorized.connection_id,
@@ -172,13 +174,19 @@ impl GmailPollingClient {
 
     pub async fn profile_history_id(&self) -> Result<String, String> {
         let profile = gmail_request(&self.token, Method::GET, "profile", &[], None)
-            .await.map_err(|error| error.to_string())?;
-        profile.get("historyId").and_then(Value::as_str)
+            .await
+            .map_err(|error| error.to_string())?;
+        profile
+            .get("historyId")
+            .and_then(Value::as_str)
             .map(str::to_owned)
             .ok_or_else(|| "Gmail profile response did not contain historyId".to_owned())
     }
 
-    pub async fn history_since(&self, start_history_id: &str) -> Result<(String, Vec<String>), String> {
+    pub async fn history_since(
+        &self,
+        start_history_id: &str,
+    ) -> Result<(String, Vec<String>), String> {
         let mut page_token: Option<String> = None;
         let mut next_history_id = start_history_id.to_owned();
         let mut message_ids = std::collections::BTreeSet::new();
@@ -192,7 +200,8 @@ impl GmailPollingClient {
                 query.push(("pageToken", token.clone()));
             }
             let page = gmail_request(&self.token, Method::GET, "history", &query, None)
-                .await.map_err(|error| error.to_string())?;
+                .await
+                .map_err(|error| error.to_string())?;
             if let Some(id) = page.get("historyId").and_then(Value::as_str) {
                 next_history_id = id.to_owned();
             }
@@ -207,8 +216,13 @@ impl GmailPollingClient {
                     }
                 }
             }
-            page_token = page.get("nextPageToken").and_then(Value::as_str).map(str::to_owned);
-            if page_token.is_none() { break; }
+            page_token = page
+                .get("nextPageToken")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if page_token.is_none() {
+                break;
+            }
         }
         Ok((next_history_id, message_ids.into_iter().collect()))
     }
@@ -217,15 +231,13 @@ impl GmailPollingClient {
         let mut page_token: Option<String> = None;
         let mut message_ids = std::collections::BTreeSet::new();
         loop {
-            let mut search = vec![
-                ("q", query.to_owned()),
-                ("maxResults", "500".to_owned()),
-            ];
+            let mut search = vec![("q", query.to_owned()), ("maxResults", "500".to_owned())];
             if let Some(token) = &page_token {
                 search.push(("pageToken", token.clone()));
             }
             let page = gmail_request(&self.token, Method::GET, "messages", &search, None)
-                .await.map_err(|error| error.to_string())?;
+                .await
+                .map_err(|error| error.to_string())?;
             if let Some(messages) = page.get("messages").and_then(Value::as_array) {
                 for message in messages {
                     if let Some(id) = message.get("id").and_then(Value::as_str) {
@@ -233,14 +245,23 @@ impl GmailPollingClient {
                     }
                 }
             }
-            page_token = page.get("nextPageToken").and_then(Value::as_str).map(str::to_owned);
-            if page_token.is_none() { break; }
+            page_token = page
+                .get("nextPageToken")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if page_token.is_none() {
+                break;
+            }
         }
         Ok(message_ids.into_iter().collect())
     }
 
     pub async fn message_metadata(&self, message_id: &str) -> Result<Value, String> {
-        if message_id.is_empty() || !message_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if message_id.is_empty()
+            || !message_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
             return Err("Invalid Gmail message ID".into());
         }
         gmail_request(
@@ -257,21 +278,33 @@ impl GmailPollingClient {
                 ("metadataHeaders", "Message-ID".into()),
             ],
             None,
-        ).await.map_err(|error| error.to_string())
+        )
+        .await
+        .map_err(|error| error.to_string())
     }
 
     /// Gmail itself evaluates the user's search syntax against this exact message.
     pub async fn matches_query(&self, message: &Value, query: &str) -> Result<bool, String> {
-        if query.trim().is_empty() { return Ok(true); }
-        let message_id = message.pointer("/payload/headers")
+        if query.trim().is_empty() {
+            return Ok(true);
+        }
+        let message_id = message
+            .pointer("/payload/headers")
             .and_then(Value::as_array)
-            .into_iter().flatten()
-            .find(|header| header.get("name").and_then(Value::as_str)
-                .is_some_and(|name| name.eq_ignore_ascii_case("Message-ID")))
+            .into_iter()
+            .flatten()
+            .find(|header| {
+                header
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("Message-ID"))
+            })
             .and_then(|header| header.get("value").and_then(Value::as_str))
             .map(|value| value.trim().trim_start_matches('<').trim_end_matches('>'))
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| "Gmail message has no Message-ID header; cannot evaluate filter safely".to_owned())?;
+            .ok_or_else(|| {
+                "Gmail message has no Message-ID header; cannot evaluate filter safely".to_owned()
+            })?;
         let search = format!("rfc822msgid:{message_id} ({query})");
         let result = gmail_request(
             &self.token,
@@ -279,10 +312,18 @@ impl GmailPollingClient {
             "messages",
             &[("q", search), ("maxResults", "2".into())],
             None,
-        ).await.map_err(|error| error.to_string())?;
-        Ok(result.get("messages").and_then(Value::as_array)
-            .is_some_and(|items| items.iter().any(|item| item.get("id").and_then(Value::as_str)
-                == message.get("id").and_then(Value::as_str))))
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(result
+            .get("messages")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    item.get("id").and_then(Value::as_str)
+                        == message.get("id").and_then(Value::as_str)
+                })
+            }))
     }
 }
 
@@ -378,10 +419,12 @@ impl Tool for GmailGetMessage {
             .ok_or_else(|| ToolError::Configuration("Google OAuth is not configured.".into()))?;
         let mut arguments = args.clone();
         let id = if let Some(reference_value) = args.get("email") {
-            let reference: ArtifactRef = serde_json::from_value(reference_value.clone())
-                .map_err(|error| ToolError::InvalidArguments {
-                    tool_name: "google.email.get".into(),
-                    errors: vec![format!("email must be a valid artifact reference: {error}")],
+            let reference: ArtifactRef =
+                serde_json::from_value(reference_value.clone()).map_err(|error| {
+                    ToolError::InvalidArguments {
+                        tool_name: "google.email.get".into(),
+                        errors: vec![format!("email must be a valid artifact reference: {error}")],
+                    }
                 })?;
             if reference.type_id != "google.email_message_ref" || reference.schema_version != 1 {
                 return Err(ToolError::InvalidArguments {
@@ -390,9 +433,13 @@ impl Tool for GmailGetMessage {
                 });
             }
             let access = context.artifacts.as_ref().ok_or_else(|| {
-                ToolError::Configuration("Gmail email references require scoped artifact access.".into())
+                ToolError::Configuration(
+                    "Gmail email references require scoped artifact access.".into(),
+                )
             })?;
-            let artifact = access.get(&reference).await
+            let artifact = access
+                .get(&reference)
+                .await
                 .map_err(|error| ToolError::Execution(error.to_string()))?;
             if artifact.metadata.validation != ArtifactValidation::Validated {
                 return Err(ToolError::InvalidArguments {
@@ -400,22 +447,37 @@ impl Tool for GmailGetMessage {
                     errors: vec!["email reference is not validated".into()],
                 });
             }
-            let message_id = artifact.value.get("message_id").and_then(Value::as_str)
+            let message_id = artifact
+                .value
+                .get("message_id")
+                .and_then(Value::as_str)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| ToolError::Execution("Email reference has no message_id".into()))?;
-            let connection_id = artifact.value.get("connection_id").and_then(Value::as_str)
+            let connection_id = artifact
+                .value
+                .get("connection_id")
+                .and_then(Value::as_str)
                 .filter(|value| !value.is_empty())
-                .ok_or_else(|| ToolError::Execution("Email reference has no connection_id".into()))?;
-            if arguments.get("connection_id").and_then(Value::as_str)
-                .is_some_and(|provided| provided != connection_id) {
+                .ok_or_else(|| {
+                    ToolError::Execution("Email reference has no connection_id".into())
+                })?;
+            if arguments
+                .get("connection_id")
+                .and_then(Value::as_str)
+                .is_some_and(|provided| provided != connection_id)
+            {
                 return Err(ToolError::InvalidArguments {
                     tool_name: "google.email.get".into(),
                     errors: vec!["connection_id does not match the email reference".into()],
                 });
             }
-            arguments.as_object_mut().expect("arguments cloned from object").insert(
-                "connection_id".into(), Value::String(connection_id.to_owned())
-            );
+            arguments
+                .as_object_mut()
+                .expect("arguments cloned from object")
+                .insert(
+                    "connection_id".into(),
+                    Value::String(connection_id.to_owned()),
+                );
             message_id.to_owned()
         } else {
             args.get("message_id")
@@ -424,9 +486,13 @@ impl Tool for GmailGetMessage {
                 .ok_or_else(|| ToolError::InvalidArguments {
                     tool_name: "google.email.get".into(),
                     errors: vec!["Provide either message_id or an email artifact reference".into()],
-                })?.to_owned()
+                })?
+                .to_owned()
         };
-        if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
             return Err(ToolError::InvalidArguments {
                 tool_name: "google.email.get".into(),
                 errors: vec!["message_id contains invalid characters".into()],
