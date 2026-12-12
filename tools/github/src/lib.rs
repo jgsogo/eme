@@ -1,18 +1,20 @@
-//! GitHub App integration primitives for EME.
+//! GitHub App integration and agent tools for EME.
 //!
-//! This crate owns GitHub-specific authentication and API transport. It creates
-//! short-lived GitHub App JWTs, exchanges them for installation access tokens,
-//! and provides user- and installation-scoped GitHub REST API clients.
+//! This crate owns GitHub-specific authentication, API transport, and the
+//! agent-facing repository, issue, and pull-request tools. It supports both
+//! user-scoped installation discovery and installation-scoped API access.
 //!
 //! EME user identity, installation selection, repository policy, and agent
-//! authorization remain server concerns. This crate never decides which
-//! repositories or operations an agent is allowed to access.
+//! authorization remain server concerns. A trusted access provider must approve
+//! every repository operation; the tools never infer permissions from model input.
 
 mod app;
 mod client;
 mod error;
 mod installation_token;
 mod oauth;
+mod runtime;
+mod tools;
 mod user_client;
 
 pub use app::GitHubAppConfig;
@@ -20,4 +22,6 @@ pub use client::GitHubClient;
 pub use error::GitHubError;
 pub use installation_token::InstallationAccessToken;
 pub use oauth::{GitHubOAuthConfig, GitHubUserToken, authorization_url, exchange_code};
+pub use runtime::{GitHubAccessProvider, GitHubRuntimeConfig};
+pub use tools::register_tools;
 pub use user_client::{GitHubInstallation, GitHubRepository, GitHubUserClient};
