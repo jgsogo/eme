@@ -1,4 +1,4 @@
-name = "google.get_email"
+name = "google.email.get"
 description = "Read a Gmail message by its message ID. Returns selected headers, snippet and decoded plain-text body. Supply connection_id when more than one Gmail account is connected."
 [parameters]
 type = "object"
