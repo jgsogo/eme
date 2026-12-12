@@ -166,7 +166,7 @@ impl Tool for GmailSendMessage {
         let subject = args.get("subject").and_then(Value::as_str).unwrap_or("");
         let body = args.get("body").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
             .ok_or_else(|| ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["body must be non-empty".into()] })?;
-        if to.contains(['\\r', '\\n']) || subject.contains(['\\r', '\\n']) || to.len() > 320 || subject.len() > 998 || body.len() > 1_000_000 {
+        if to.contains('\r') || to.contains('\n') || subject.contains('\r') || subject.contains('\n') || to.len() > 320 || subject.len() > 998 || body.len() > 1_000_000 {
             return Err(ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["Email address or subject contains invalid header characters, or the message exceeds size limits.".into()] });
         }
         let authorized = authorize(runtime, context, &args, true).await?;
@@ -174,7 +174,7 @@ impl Tool for GmailSendMessage {
             return Err(ToolError::Execution("The selected Google account has not granted Gmail send permission.".into()));
         }
         let token = access_token(runtime, &authorized).await?;
-        let raw_message = format!("To: {to}\\r\\nSubject: {subject}\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: 8bit\\r\\n\\r\\n{body}");
+        let raw_message = format!("To: {to}\r\nSubject: {subject}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{body}");
         let raw = URL_SAFE_NO_PAD.encode(raw_message.as_bytes());
         let result = gmail_request(&token, Method::POST, "messages/send", &[], Some(json!({"raw": raw}))).await?;
         tracing::info!(audit_event="gmail_message_write", operation="send", user_id=context.user_id.as_deref().unwrap_or("unknown"), connection_id=%authorized.connection.id, "Gmail message sent");
