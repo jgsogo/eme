@@ -1,33 +1,25 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>EME · Gmail automations</title><link rel="stylesheet" href="/assets/console.css"><script src="/assets/desktop-header.js" defer></script><script src="/assets/console-auth.js" defer></script><script src="/assets/gmail-automations.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>EME Agent Console · Gmail automations</title><link rel="stylesheet" href="/assets/console.css"><script src="/assets/desktop-header.js" defer></script><script src="/assets/console-auth.js" defer></script><script src="/assets/gmail-automations.js" defer></script></head>
 <body data-page="gmail-automations"><header></header>
-<main class="console-main gmail-automation-main">
-<section class="panel">
- <p><a href="/console/integrations">← Integrations</a></p>
- <h2>Gmail automations</h2>
- <p class="hint">Poll Gmail for new messages and run an agent for every filter that matches. Email content is not loaded automatically; agents receive a secure email artifact reference and can retrieve the message if needed.</p>
- <label for="gmail-account">Gmail account</label><select id="gmail-account"><option value="">Loading connected accounts…</option></select>
- <div id="gmail-automation-settings" hidden>
-  <h3>Polling</h3>
-  <label for="gmail-interval">Check for new email every (minutes)</label>
-  <input id="gmail-interval" type="number" min="5" max="1440" step="5" value="15">
-  <button id="save-gmail-interval" type="button">Save interval</button>
-  <p class="hint">Allowed interval: 5 minutes to 24 hours. The first synchronization establishes a cursor; only subsequently received messages trigger filters.</p>
-  <hr>
-  <h3>Email filters</h3>
-  <div id="gmail-filter-list" aria-live="polite"><p class="hint">Loading filters…</p></div>
-  <h3 id="gmail-filter-editor-title">Create filter</h3>
-  <form id="gmail-filter-form">
-   <input id="gmail-filter-id" type="hidden">
-   <label for="gmail-filter-name">Name</label><input id="gmail-filter-name" required maxlength="120" placeholder="Invoices from Acme">
-   <label for="gmail-filter-query">Gmail search query</label><input id="gmail-filter-query" maxlength="2048" placeholder="from:billing@example.com subject:invoice has:attachment">
-   <p class="hint">Use Gmail search syntax. Leave empty to match every new email.</p>
-   <label for="gmail-filter-agent">Agent</label><select id="gmail-filter-agent" required><option value="">Loading agents…</option></select>
-   <label for="gmail-filter-prompt">Prompt</label><textarea id="gmail-filter-prompt" rows="7" required placeholder="Review this invoice, extract the due date and amount, and summarize it."></textarea>
-   <label><input id="gmail-filter-enabled" type="checkbox" checked> Enabled</label>
-   <div class="notes-actions"><button type="submit">Save filter</button><button type="button" class="secondary" id="cancel-gmail-filter">Clear</button></div>
-  </form>
+<main class="console-main" hidden><section class="notes-view gmail-automation-view">
+ <div class="integrations-heading"><div><h2>Gmail automations</h2><p class="hint">Run configured agents when new messages match your Gmail filters.</p></div><a href="/console/integrations">← Integrations</a></div>
+ <section class="panel gmail-automation-account">
+  <div><h3>Gmail account</h3><p class="hint">Choose the connected account and how often EME checks for new messages.</p></div>
+  <div class="gmail-automation-account-controls"><label for="gmail-account">Account</label><select id="gmail-account"><option value="">Loading connected accounts…</option></select><label for="gmail-interval">Check every (minutes)</label><input id="gmail-interval" type="number" min="5" max="1440" step="5" value="15"><button id="save-gmail-interval" type="button">Save interval</button></div>
+  <p class="hint">Choose between 5 minutes and 24 hours. The first synchronization establishes a cursor; only subsequently received messages trigger filters.</p>
+ </section>
+ <div class="notes-layout gmail-automation-layout">
+  <section class="panel notes-list-panel"><div class="list-panel-heading"><h3>Email filters</h3><span class="hint" id="gmail-filter-count"></span></div><p class="hint">Every enabled filter that matches an email starts its own agent run.</p><div id="gmail-filter-list" class="gmail-filter-list" aria-live="polite"><div class="empty">Loading filters…</div></div></section>
+  <section class="panel notes-editor-panel"><div class="family-details-heading"><div><h3 id="gmail-filter-editor-title">Create filter</h3><p class="hint">The agent receives a secure email reference and retrieves message content only if needed.</p></div></div>
+   <form id="gmail-filter-form" class="notes-editor"><input id="gmail-filter-id" type="hidden">
+    <label for="gmail-filter-name">Name</label><input id="gmail-filter-name" required maxlength="120" placeholder="Invoices from Acme">
+    <label for="gmail-filter-query">Gmail search query</label><input id="gmail-filter-query" maxlength="2048" placeholder="from:billing@example.com subject:invoice has:attachment"><p class="hint">Use Gmail search syntax. Leave empty to match every new email.</p>
+    <label for="gmail-filter-agent">Agent</label><select id="gmail-filter-agent" required><option value="">Loading agents…</option></select>
+    <label for="gmail-filter-prompt">Prompt</label><textarea id="gmail-filter-prompt" rows="7" required placeholder="Review this invoice, extract the due date and amount, and summarize it."></textarea>
+    <label class="gmail-filter-enabled"><input id="gmail-filter-enabled" type="checkbox" checked> Enabled</label>
+    <div class="notes-actions"><button type="submit">Save filter</button><button type="button" class="secondary" id="cancel-gmail-filter">Clear</button></div>
+    <p id="gmail-automation-status" class="hint" role="status" aria-live="polite"></p>
+   </form>
+  </section>
  </div>
- <p id="gmail-automation-status" class="hint" role="status" aria-live="polite"></p>
-</section>
-</main></body></html>
+</section></main></body></html>
