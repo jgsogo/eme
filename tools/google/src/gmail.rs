@@ -112,7 +112,7 @@ impl GmailGetMessage { pub(crate) fn new(runtime: Option<GoogleCalendarRuntimeCo
 impl Tool for GmailGetMessage {
     async fn execute(&self, context: &ToolContext, args: Value) -> Result<String, ToolError> {
         let runtime = self.runtime.as_ref().ok_or_else(|| ToolError::Configuration("Google OAuth is not configured.".into()))?;
-        let id = args.get("message_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+        let id = args.get("message_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
             .ok_or_else(|| ToolError::InvalidArguments { tool_name: "google.get_email".into(), errors: vec!["message_id must be a non-empty Gmail message ID".into()] })?;
         let authorized = authorize(runtime, context, &args, false).await?;
         let token = access_token(runtime, &authorized).await?;
