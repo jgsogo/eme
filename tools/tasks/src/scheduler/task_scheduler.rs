@@ -3,12 +3,12 @@
 use super::ScheduledTask;
 use crate::{Task, TaskRegistry};
 use agent_runtime::ToolContext;
-use agent_service::{FamilyService, RunManager};
-use agent_storage::{FileUserIdentityStore, UserId, UserIdentityStore};
+use agent_service::{rebuild_tool_context, resolve_user_owner, FamilyService, RunManager};
+use agent_storage::FileUserIdentityStore;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use cron::Schedule;
-use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{sync::watch, task::JoinHandle, time};
 
 pub struct TaskScheduler {
@@ -59,68 +59,20 @@ async fn task_tool_context(
     identities: &FileUserIdentityStore,
     family_service: &FamilyService,
 ) -> Result<ToolContext, String> {
-    // New tasks are owned by stable EME user IDs. Resolve legacy transport-scoped
-    // owners as well, so tasks created before identity migration remain executable.
-    let (user_id, telegram_id) = match UserId::from_str(&task.user_id) {
-        Ok(user_id) => {
-            let telegram_id = identities
-                .find_identity_for_user("telegram", user_id)
-                .map_err(|error| format!("resolving task owner's Telegram identity: {error}"))?
-                .map(|identity| identity.subject);
-            (user_id, telegram_id)
-        }
-        Err(_) => {
-            let subject = task
-                .user_id
-                .strip_prefix("telegram:")
-                .filter(|subject| !subject.is_empty())
-                .ok_or_else(|| "task owner identifier is invalid".to_owned())?;
-            let identity = identities
-                .find_identity("telegram", subject)
-                .map_err(|error| format!("resolving legacy task owner identity: {error}"))?
-                .ok_or_else(|| "legacy task owner identity no longer exists".to_owned())?;
-            (identity.user_id, Some(identity.subject))
-        }
+    let Some((user_id, telegram_id)) = resolve_user_owner(&task.user_id, identities)? else {
+        return Err("task owner could not be resolved".into());
     };
-    let user = identities
-        .get_user(user_id)
-        .map_err(|error| format!("loading task owner profile: {error}"))?;
-
-    let family = match task.family_id {
-        Some(family_id) => {
-            let mut context = family_service
-                .context_for_member(user_id, family_id)
-                .await
-                .map_err(|error| format!("resolving selected family context: {error}"))?;
-            for member in &mut context.members {
-                let member_id = UserId::from_str(&member.user_id)
-                    .map_err(|error| format!("invalid family member identifier: {error}"))?;
-                member.telegram_id = identities
-                    .find_identity_for_user("telegram", member_id)
-                    .map_err(|error| format!("resolving family member Telegram identity: {error}"))?
-                    .map(|identity| identity.subject);
-                if let Some(profile) = identities
-                    .get_user(member_id)
-                    .map_err(|error| format!("loading family member profile: {error}"))?
-                {
-                    member.name = profile.display_name;
-                    member.birthday = profile.birthday;
-                }
-            }
-            Some(context)
-        }
-        None => None,
-    };
-    let families = family.iter().cloned().collect();
-
-    Ok(ToolContext {
-        user_id: Some(user_id.to_string()),
-        timezone: user.and_then(|profile| profile.timezone),
+    rebuild_tool_context(
+        identities,
+        family_service,
+        user_id,
         telegram_id,
-        family,
-        families,
-        ..ToolContext::default()
-    })
+        task.family_id,
+        None,
+        false,
+    )
+    .await?
+    .ok_or_else(|| "task owner profile no longer exists".into())
 }
 
 fn scheduled_tasks(tasks: Vec<Task>) -> HashMap<uuid::Uuid, ScheduledTask> {
