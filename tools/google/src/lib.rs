@@ -7,6 +7,7 @@ mod artifacts;
 pub(crate) mod calendar;
 mod calendar_list;
 mod gmail;
+pub use gmail::GmailPollingClient;
 mod google_calendar_availability_tool;
 mod google_calendar_list_tool;
 mod google_calendar_write_tools;
