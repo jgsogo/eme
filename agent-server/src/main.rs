@@ -57,6 +57,58 @@ use console::{
 };
 use media_integration::MediaIntegration;
 
+const RUN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(unix)]
+async fn shutdown_signal() -> Result<()> {
+    let mut terminate = tokio::signal::unix::signal(
+        tokio::signal::unix::SignalKind::terminate(),
+    )
+    .context("installing SIGTERM handler")?;
+
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => {
+            result.context("waiting for Ctrl+C")
+        }
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() -> Result<()> {
+    tokio::signal::ctrl_c()
+        .await
+        .context("waiting for Ctrl+C")
+}
+
+async fn wait_for_active_runs(manager: &RunManager) {
+    let deadline = tokio::time::Instant::now() + RUN_DRAIN_TIMEOUT;
+
+    loop {
+        let active = manager
+            .list()
+            .await
+            .into_iter()
+            .filter(|run| !run.status.is_terminal())
+            .count();
+
+        if active == 0 {
+            info!("all agent runs finished");
+            return;
+        }
+
+        if tokio::time::Instant::now() >= deadline {
+            warn!(
+                active,
+                "shutdown grace period elapsed; unfinished runs will be recovered on next startup when safe"
+            );
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 #[actix_web::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -284,11 +336,12 @@ async fn main() -> Result<()> {
         Arc::clone(&family_service),
     );
     info!("task scheduler started");
+    let mut telegram_tasks = tokio::task::JoinSet::new();
     if let Some((gateway, allowed)) = telegram_gateway {
         // Subscribe before starting the poller so the first update cannot be lost.
         let updates = gateway.subscribe();
-        tokio::spawn(gateway.clone().run());
-        tokio::spawn(telegram::run_bot(
+        telegram_tasks.spawn(gateway.clone().run());
+        telegram_tasks.spawn(telegram::run_bot(
             gateway,
             allowed,
             args.telegram_agent.clone(),
@@ -322,7 +375,7 @@ async fn main() -> Result<()> {
     let bind_address = (args.host, args.port);
     info!(address = %format!("http://{}:{}", bind_address.0, bind_address.1), "HTTP server listening");
 
-    let server_result = HttpServer::new(move || {
+    let server = HttpServer::new(move || {
         let mut app = App::new()
             .wrap(middleware::Logger::default())
             .wrap(middleware::from_fn(require_telegram_session))
@@ -434,12 +487,42 @@ async fn main() -> Result<()> {
     })
     .bind(bind_address)
     .with_context(|| format!("binding HTTP server to {}:{}", args.host, args.port))?
-    .run()
-    .await;
+    .run();
 
-    task_scheduler.shutdown().await;
+    let server_handle = server.handle();
+    tokio::pin!(server);
+    let server_result = tokio::select! {
+        result = &mut server => {
+            task_scheduler.shutdown().await;
+            result
+        }
+        signal = shutdown_signal() => {
+            if let Err(error) = signal {
+                warn!(%error, "failed while waiting for shutdown signal; stopping server anyway");
+            }
+            info!("shutdown signal received; stopping scheduled work and draining HTTP requests");
+            task_scheduler.shutdown().await;
+            server_handle.stop(true).await;
+            server.await
+        }
+    };
+
+    // Stop inbound Telegram processing after the HTTP listener has stopped.
+    // Runs already submitted by the adapter remain tracked by RunManager.
+    telegram_tasks.abort_all();
+    while let Some(result) = telegram_tasks.join_next().await {
+        if let Err(error) = result
+            && !error.is_cancelled()
+        {
+            warn!(%error, "Telegram background task stopped unexpectedly");
+        }
+    }
+
+    wait_for_active_runs(&manager).await;
+
     if let Some(pruner) = artifact_pruner {
         pruner.abort();
+        let _ = pruner.await;
     }
     if let Err(error) = &server_result {
         warn!(%error, "HTTP server stopped with an error");
