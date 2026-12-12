@@ -1,13 +1,13 @@
 //! Agent-facing GitHub repository, issue, and pull-request tools.
 
+mod issue_comment;
 mod issue_create;
 mod issue_get;
-mod issue_comment;
 mod issue_list;
-mod pull_request_list;
-mod pull_request_get;
 mod pull_request_diff;
 mod pull_request_files;
+mod pull_request_get;
+mod pull_request_list;
 mod pull_request_reviews;
 mod repository_get;
 mod repository_get_file;
