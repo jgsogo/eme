@@ -104,6 +104,14 @@ impl GitHubClient {
         self.request(Method::GET, path, None).await
     }
 
+    pub async fn patch<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<T, GitHubError> {
+        self.request(Method::PATCH, path, Some(body)).await
+    }
+
     pub async fn post<T: DeserializeOwned>(
         &self,
         path: &str,
