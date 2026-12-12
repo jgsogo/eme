@@ -16,7 +16,7 @@ use google_o_auth_callback::GoogleOAuthCallback;
 pub use google_o_auth_state::GoogleOAuthState;
 use requested_access::RequestedAccess;
 use share_calendar_with_family_request::ShareCalendarWithFamilyRequest;
-use start_google_o_auth_request::StartGoogleOAuthRequest;
+use start_google_o_auth_request::{RequestedService, StartGoogleOAuthRequest};
 use start_google_o_auth_response::StartGoogleOAuthResponse;
 use update_connected_calendar_request::UpdateConnectedCalendarRequest;
 
@@ -36,8 +36,8 @@ use agent_storage::{
 };
 use chrono::{Duration, Utc};
 use google_tool::{
-    CalendarScope, GoogleCalendarRuntimeConfig, GoogleOAuthConfig, GoogleOAuthTokenManager,
-    authorization_request, exchange_code, fetch_user_info, list_calendars_with_access_token,
+    CalendarScope, GmailScope, GoogleCalendarRuntimeConfig, GoogleOAuthConfig, GoogleOAuthTokenManager,
+    authorization_request, gmail_authorization_request, exchange_code, fetch_user_info, list_calendars_with_access_token,
 };
 use serde::{Deserialize, Serialize};
 
@@ -177,24 +177,50 @@ async fn start_oauth(
         .expect("enabled state has OAuth config");
     let store = state.store.as_ref().expect("enabled state has storage");
     let access: CalendarScope = body.access.into();
-    let requested_scopes = match access {
-        CalendarScope::ReadOnly => vec![
-            "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
-            "https://www.googleapis.com/auth/calendar.events.readonly".to_owned(),
-            "https://www.googleapis.com/auth/gmail.readonly".to_owned(),
-            "openid".to_owned(),
-            "email".to_owned(),
-        ],
-        CalendarScope::ReadWrite => vec![
-            "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
-            "https://www.googleapis.com/auth/calendar.events".to_owned(),
-            "https://www.googleapis.com/auth/gmail.modify".to_owned(),
-            "https://www.googleapis.com/auth/gmail.send".to_owned(),
-            "openid".to_owned(),
-            "email".to_owned(),
-        ],
+    let (requested_scopes, pending) = match body.service {
+        RequestedService::Calendar => {
+            let scopes = match access {
+                CalendarScope::ReadOnly => vec![
+                    "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
+                    "https://www.googleapis.com/auth/calendar.events.readonly".to_owned(),
+                    "openid".to_owned(),
+                    "email".to_owned(),
+                ],
+                CalendarScope::ReadWrite => vec![
+                    "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
+                    "https://www.googleapis.com/auth/calendar.events".to_owned(),
+                    "openid".to_owned(),
+                    "email".to_owned(),
+                ],
+            };
+            let pending = authorization_request(config, access)
+                .map_err(|error| error.to_string());
+            (scopes, pending)
+        }
+        RequestedService::Gmail => {
+            let gmail_scope = match body.access {
+                RequestedAccess::ReadOnly => GmailScope::ReadOnly,
+                RequestedAccess::ReadWrite => GmailScope::ReadWrite,
+            };
+            let scopes = match gmail_scope {
+                GmailScope::ReadOnly => vec![
+                    "https://www.googleapis.com/auth/gmail.readonly".to_owned(),
+                    "openid".to_owned(),
+                    "email".to_owned(),
+                ],
+                GmailScope::ReadWrite => vec![
+                    "https://www.googleapis.com/auth/gmail.modify".to_owned(),
+                    "https://www.googleapis.com/auth/gmail.send".to_owned(),
+                    "openid".to_owned(),
+                    "email".to_owned(),
+                ],
+            };
+            let pending = gmail_authorization_request(config, gmail_scope)
+                .map_err(|error| error.to_string());
+            (scopes, pending)
+        }
     };
-    let pending = match authorization_request(config, access) {
+    let pending = match pending {
         Ok(value) => value,
         Err(error) => {
             tracing::error!(%error, "could not create Google OAuth request");
@@ -311,7 +337,19 @@ async fn oauth_callback(
     } else {
         "connect"
     };
-    let granted_scope_count = tokens.scopes.len();
+    let mut granted_scopes = tokens.scopes.clone();
+    if consumed.requested_scopes.iter().any(|scope| scope.starts_with("https://www.googleapis.com/auth/gmail.")) {
+        granted_scopes.retain(|scope| !scope.starts_with("eme:gmail:"));
+        let access_marker = if consumed.requested_scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify") {
+            "eme:gmail:read_write"
+        } else {
+            "eme:gmail:read_only"
+        };
+        granted_scopes.push(access_marker.to_owned());
+    } else if let Some(existing) = existing.as_ref() {
+        granted_scopes.extend(existing.granted_scopes.iter().filter(|scope| scope.starts_with("eme:gmail:")).cloned());
+    }
+    let granted_scope_count = granted_scopes.len();
     let connection = match store
         .create_connection(NewExternalConnection {
             owner_id: user_id,
@@ -319,7 +357,7 @@ async fn oauth_callback(
             provider_subject: identity.sub.clone(),
             display_email: Some(identity.email.clone()),
             refresh_token,
-            granted_scopes: tokens.scopes.clone(),
+            granted_scopes: granted_scopes.clone(),
         })
         .await
     {
@@ -329,7 +367,7 @@ async fn oauth_callback(
                 return HttpResponse::Conflict().body("This Google account is already connected");
             };
             match store
-                .update_credentials(user_id, existing.id, tokens.refresh_token, tokens.scopes)
+                .update_credentials(user_id, existing.id, tokens.refresh_token, granted_scopes)
                 .await
             {
                 Ok(connection) => connection,
