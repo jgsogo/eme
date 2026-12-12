@@ -7,7 +7,7 @@
     if (!response.ok) throw new Error((await response.text()) || response.statusText);
     return response.status === 204 ? null : response.json();
   };
-  const setStatus = (message, error=false) => { status.textContent=message; status.style.color=error?'var(--danger, #b42318)':''; };
+  const setStatus = (message, error=false) => { status.textContent=message; status.classList.toggle('error',error); };
   const clearEditor = () => {
     $('gmail-filter-form').reset(); $('gmail-filter-id').value=''; $('gmail-filter-enabled').checked=true;
     $('gmail-filter-editor-title').textContent='Create filter';
@@ -15,24 +15,27 @@
   const loadFilters = async () => {
     if (!account.value) return;
     const data=await request('/gmail/automations?connection_id='+encodeURIComponent(account.value));
-    const a=data.account;
-    $('gmail-interval').value=Math.round((a?.interval_seconds || 900)/60);
+    $('gmail-interval').value=Math.round((data.account?.interval_seconds || 900)/60);
     filters=data.filters || [];
     renderFilters();
   };
   const renderFilters = () => {
     const root=$('gmail-filter-list'); root.replaceChildren();
-    if (!filters.length) { const p=document.createElement('p'); p.className='hint'; p.textContent='No filters yet. Create one below.'; root.append(p); return; }
+    $('gmail-filter-count').textContent=filters.length ? String(filters.length) : '';
+    if (!filters.length) { const p=document.createElement('p'); p.className='empty'; p.textContent='No filters yet. Create one to get started.'; root.append(p); return; }
     for (const f of filters) {
-      const card=document.createElement('article'); card.className='panel'; card.style.margin='10px 0';
-      const title=document.createElement('h4'); title.textContent=f.name; card.append(title);
-      const query=document.createElement('p'); query.className='hint'; query.textContent=f.query || 'Matches every new email'; card.append(query);
-      const detail=document.createElement('p'); detail.textContent=f.agent+' · '+(f.enabled?'Enabled':'Disabled'); card.append(detail);
+      const item=document.createElement('article'); item.className='gmail-filter-item';
+      const heading=document.createElement('div'); heading.className='gmail-filter-item-heading';
+      const title=document.createElement('strong'); title.textContent=f.name; heading.append(title);
+      const state=document.createElement('span'); state.className='gmail-filter-state'+(f.enabled?' enabled':''); state.textContent=f.enabled?'Enabled':'Disabled'; heading.append(state); item.append(heading);
+      const query=document.createElement('p'); query.className='hint'; query.textContent=f.query || 'Matches every new email'; item.append(query);
+      const agent=document.createElement('p'); agent.className='gmail-filter-agent'; agent.textContent=f.agent; item.append(agent);
+      const actions=document.createElement('div'); actions.className='gmail-filter-actions';
       const edit=document.createElement('button'); edit.type='button'; edit.className='secondary'; edit.textContent='Edit';
-      edit.addEventListener('click',()=>{ $('gmail-filter-id').value=f.id; $('gmail-filter-name').value=f.name; $('gmail-filter-query').value=f.query; $('gmail-filter-agent').value=f.agent; $('gmail-filter-prompt').value=f.prompt; $('gmail-filter-enabled').checked=f.enabled; $('gmail-filter-editor-title').textContent='Edit filter'; window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); });
+      edit.addEventListener('click',()=>{ $('gmail-filter-id').value=f.id; $('gmail-filter-name').value=f.name; $('gmail-filter-query').value=f.query; $('gmail-filter-agent').value=f.agent; $('gmail-filter-prompt').value=f.prompt; $('gmail-filter-enabled').checked=f.enabled; $('gmail-filter-editor-title').textContent='Edit filter'; $('gmail-filter-name').focus(); });
       const remove=document.createElement('button'); remove.type='button'; remove.className='danger'; remove.textContent='Delete';
       remove.addEventListener('click',async()=>{if(!confirm('Delete this filter?'))return;try{await request('/gmail/automations/filters/'+f.id+'?connection_id='+encodeURIComponent(account.value),{method:'DELETE'});await loadFilters();setStatus('Filter deleted.');}catch(e){setStatus(e.message,true);}});
-      card.append(edit,remove); root.append(card);
+      actions.append(edit,remove); item.append(actions); root.append(item);
     }
   };
   const load = async () => {
@@ -45,7 +48,6 @@
       const emailAgents=agents.filter(a=>a.tools && a.tools.includes('google.email.get'));
       $('gmail-filter-agent').replaceChildren(...emailAgents.map(a=>new Option(a.name+' — '+a.description,a.name)));
       if(!emailAgents.length) throw new Error('No configured agent currently has the google.email.get tool enabled.');
-      $('gmail-automation-settings').hidden=false;
       await loadFilters();
     } catch(e) { setStatus(e.message,true); }
   };
