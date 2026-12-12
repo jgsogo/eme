@@ -368,6 +368,7 @@ mod context_tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
+
     #[tokio::test]
     async fn resolves_stable_user_owner_without_a_telegram_identity() {
         let directory = std::env::temp_dir()
@@ -405,5 +406,4 @@ mod context_tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
-
 }
