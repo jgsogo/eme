@@ -3,7 +3,7 @@
 use super::ScheduledTask;
 use crate::{Task, TaskRegistry};
 use agent_runtime::ToolContext;
-use agent_service::{rebuild_tool_context, resolve_user_owner, FamilyService, RunManager};
+use agent_service::{FamilyService, RunManager, rebuild_tool_context, resolve_user_owner};
 use agent_storage::FileUserIdentityStore;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
@@ -323,8 +323,8 @@ mod context_tests {
 
     #[tokio::test]
     async fn resolves_stable_user_owner_without_a_telegram_identity() {
-        let directory = std::env::temp_dir()
-            .join(format!("task-context-non-telegram-{}", Uuid::new_v4()));
+        let directory =
+            std::env::temp_dir().join(format!("task-context-non-telegram-{}", Uuid::new_v4()));
         fs::create_dir_all(&directory).unwrap();
         let identities = FileUserIdentityStore::open(directory.join("users.json")).unwrap();
         let user = identities.create_user("API owner", None).unwrap();
