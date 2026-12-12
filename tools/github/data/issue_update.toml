@@ -1,0 +1,20 @@
+name = "github.issue.update"
+description = "Update an issue title, body, or state. Requires explicit EME write permission."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "issue_number"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.issue_number]
+type = "integer"
+minimum = 1
+[parameters.properties.title]
+type = "string"
+maxLength = 256
+[parameters.properties.body]
+type = "string"
+[parameters.properties.state]
+type = "string"
+enum = ["open", "closed"]
