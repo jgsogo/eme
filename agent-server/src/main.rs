@@ -61,10 +61,8 @@ const RUN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[cfg(unix)]
 async fn shutdown_signal() -> Result<()> {
-    let mut terminate = tokio::signal::unix::signal(
-        tokio::signal::unix::SignalKind::terminate(),
-    )
-    .context("installing SIGTERM handler")?;
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .context("installing SIGTERM handler")?;
 
     tokio::select! {
         result = tokio::signal::ctrl_c() => {
@@ -76,9 +74,7 @@ async fn shutdown_signal() -> Result<()> {
 
 #[cfg(not(unix))]
 async fn shutdown_signal() -> Result<()> {
-    tokio::signal::ctrl_c()
-        .await
-        .context("waiting for Ctrl+C")
+    tokio::signal::ctrl_c().await.context("waiting for Ctrl+C")
 }
 
 async fn stop_telegram_tasks(tasks: &mut tokio::task::JoinSet<()>) {
