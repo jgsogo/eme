@@ -294,6 +294,24 @@ async fn oauth_callback(
             return HttpResponse::BadGateway().body("Google token exchange failed");
         }
     };
+    let requested_gmail_read = consumed.requested_scopes.iter()
+        .any(|scope| scope == "https://www.googleapis.com/auth/gmail.readonly");
+    let requested_gmail_write = consumed.requested_scopes.iter()
+        .any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify");
+    if requested_gmail_read
+        && !tokens.scopes.iter().any(|scope| {
+            scope == "https://www.googleapis.com/auth/gmail.readonly"
+                || scope == "https://www.googleapis.com/auth/gmail.modify"
+        })
+    {
+        return HttpResponse::Forbidden().body("Google did not grant the requested Gmail read permission");
+    }
+    if requested_gmail_write
+        && (!tokens.scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.modify")
+            || !tokens.scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.send"))
+    {
+        return HttpResponse::Forbidden().body("Google did not grant the requested Gmail write permissions");
+    }
     let identity = match fetch_user_info(&tokens.access_token).await {
         Ok(identity) if identity.email_verified && !identity.sub.is_empty() => identity,
         Ok(_) => return HttpResponse::BadRequest().body("Google account identity is not verified"),
