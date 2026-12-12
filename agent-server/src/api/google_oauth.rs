@@ -427,12 +427,18 @@ async fn list_connections(
         Ok(connections) => HttpResponse::Ok().json(
             connections
                 .into_iter()
-                .map(|connection| ConnectedGoogleAccount {
-                    id: connection.id,
-                    email: connection.display_email,
-                    scopes: connection.granted_scopes.into_iter().filter(|scope| scope.starts_with("https://")).collect(),
-                    status: connection.status,
-                    updated_at: connection.updated_at,
+                .map(|connection| {
+                    let gmail_access = connection.granted_scopes.iter()
+                        .find(|scope| scope.starts_with("eme:gmail:"))
+                        .map(|scope| if scope == "eme:gmail:read_write" { "read_write" } else { "read_only" }.to_owned());
+                    ConnectedGoogleAccount {
+                        id: connection.id,
+                        email: connection.display_email,
+                        scopes: connection.granted_scopes.iter().filter(|scope| scope.starts_with("https://")).cloned().collect(),
+                        gmail_access,
+                        status: connection.status,
+                        updated_at: connection.updated_at,
+                    }
                 })
                 .collect::<Vec<_>>(),
         ),
