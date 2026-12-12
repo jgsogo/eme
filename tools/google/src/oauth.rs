@@ -32,6 +32,8 @@ const CALENDAR_LIST_READONLY: &str =
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const CALENDAR_EVENTS_READONLY: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 const CALENDAR_EVENTS: &str = "https://www.googleapis.com/auth/calendar.events";
+const GMAIL_READONLY: &str = "https://www.googleapis.com/auth/gmail.readonly";
+const GMAIL_MODIFY: &str = "https://www.googleapis.com/auth/gmail.modify";
 
 fn client_id(config: &GoogleOAuthConfig) -> ClientId {
     ClientId::new(config.client_id.clone())
@@ -82,16 +84,18 @@ pub fn authorization_request(
         .authorize_url(CsrfToken::new_random)
         .add_scope(Scope::new(CALENDAR_LIST_READONLY.to_owned()))
         .add_extra_param("access_type", "offline")
-        .add_extra_param("include_granted_scopes", "false")
+        .add_extra_param("include_granted_scopes", "true")
         .add_extra_param("prompt", "consent")
         .add_scope(Scope::new("openid".to_owned()))
         .add_scope(Scope::new("email".to_owned()))
         .set_pkce_challenge(challenge);
     request = match scope {
-        CalendarScope::ReadOnly => {
-            request.add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned()))
-        }
-        CalendarScope::ReadWrite => request.add_scope(Scope::new(CALENDAR_EVENTS.to_owned())),
+        CalendarScope::ReadOnly => request
+            .add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned()))
+            .add_scope(Scope::new(GMAIL_READONLY.to_owned())),
+        CalendarScope::ReadWrite => request
+            .add_scope(Scope::new(CALENDAR_EVENTS.to_owned()))
+            .add_scope(Scope::new(GMAIL_MODIFY.to_owned())),
     };
     let (url, state) = request.url();
     Ok(PendingAuthorization {
@@ -219,12 +223,12 @@ mod tests {
         );
         assert_eq!(
             query_parameter(&url, "include_granted_scopes").as_deref(),
-            Some("false")
+            Some("true")
         );
 
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
-        assert!(scopes.contains(CALENDAR_EVENTS_READONLY));
+        assert!(scopes.contains(CALENDAR_EVENTS_READONLY));\n        assert!(scopes.contains(GMAIL_READONLY));
         assert!(
             !scopes
                 .split_whitespace()
@@ -238,7 +242,7 @@ mod tests {
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
 
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
-        assert!(scopes.contains(CALENDAR_EVENTS));
+        assert!(scopes.contains(CALENDAR_EVENTS));\n        assert!(scopes.contains(GMAIL_MODIFY));
         assert!(
             !scopes
                 .split_whitespace()
