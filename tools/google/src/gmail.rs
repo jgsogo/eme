@@ -143,9 +143,6 @@ async fn gmail_request(
 
 /// Read-only Gmail client used by the server-side incremental synchronizer.
 pub struct GmailPollingClient {
-    runtime: GoogleCalendarRuntimeConfig,
-    context: ToolContext,
-    arguments: Value,
     token: String,
     connection_id: ExternalConnectionId,
 }
@@ -163,9 +160,6 @@ impl GmailPollingClient {
         let token = access_token(&runtime, &authorized)
             .await.map_err(|error| error.to_string())?;
         Ok(Self {
-            runtime,
-            context,
-            arguments,
             token,
             connection_id: authorized.connection_id,
         })
