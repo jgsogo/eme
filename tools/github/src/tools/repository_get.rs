@@ -1,5 +1,5 @@
 //! Read repository metadata after EME policy authorization.
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -34,6 +34,7 @@ impl Tool for GitHubRepositoryGet {
             .get(&format!("/repos/{repository}"))
             .await
             .map_err(execution)?;
+        audit::record(context, user_id, repository, "repository.get", false);
         Ok(json!({"id":value["id"],"name":value["name"],"full_name":value["full_name"],"description":value["description"],"private":value["private"],"default_branch":value["default_branch"],"html_url":value["html_url"],"archived":value["archived"],"visibility":value["visibility"]}).to_string())
     }
 }
