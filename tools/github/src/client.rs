@@ -1,6 +1,6 @@
 //! Authenticated GitHub REST API client.
 
-use reqwest::{Client, Method, Response};
+use reqwest::{Client, Method, Response, redirect::Policy};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -28,6 +28,7 @@ impl GitHubClient {
         }
         let http = Client::builder()
             .user_agent("EME-AI-Platform")
+            .redirect(Policy::none())
             .https_only(true)
             .build()?;
         let jwt = app.app_jwt()?;
