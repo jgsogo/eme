@@ -20,6 +20,9 @@ use oauth2::{
 use url::Url;
 
 pub use calendar_scope::CalendarScope;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GmailScope { ReadOnly, ReadWrite }
 pub use google_oauth_config::GoogleOAuthConfig;
 pub use google_oauth_error::GoogleOAuthError;
 pub use google_token_set::GoogleTokenSet;
@@ -85,7 +88,7 @@ pub fn authorization_request(
         .authorize_url(CsrfToken::new_random)
         .add_scope(Scope::new(CALENDAR_LIST_READONLY.to_owned()))
         .add_extra_param("access_type", "offline")
-        .add_extra_param("include_granted_scopes", "false")
+        .add_extra_param("include_granted_scopes", "true")
         .add_extra_param("prompt", "consent")
         .add_scope(Scope::new("openid".to_owned()))
         .add_scope(Scope::new("email".to_owned()))
@@ -96,6 +99,40 @@ pub fn authorization_request(
             .add_scope(Scope::new(GMAIL_READONLY.to_owned())),
         CalendarScope::ReadWrite => request
             .add_scope(Scope::new(CALENDAR_EVENTS.to_owned()))
+            .add_scope(Scope::new(GMAIL_MODIFY.to_owned()))
+            .add_scope(Scope::new(GMAIL_SEND.to_owned())),
+    };
+    let (url, state) = request.url();
+    Ok(PendingAuthorization {
+        authorization_url: url,
+        state: state.secret().clone(),
+        pkce_verifier: verifier.secret().clone(),
+    })
+}
+
+
+/// Build an incremental Gmail authorization request using the shared Google OAuth client.
+pub fn gmail_authorization_request(
+    config: &GoogleOAuthConfig,
+    scope: GmailScope,
+) -> Result<PendingAuthorization, GoogleOAuthError> {
+    let client = BasicClient::new(client_id(config))
+        .set_client_secret(client_secret(config))
+        .set_auth_uri(auth_url()?)
+        .set_token_uri(token_url()?)
+        .set_redirect_uri(redirect_url(config)?);
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let mut request = client
+        .authorize_url(CsrfToken::new_random)
+        .add_scope(Scope::new("openid".to_owned()))
+        .add_scope(Scope::new("email".to_owned()))
+        .add_extra_param("access_type", "offline")
+        .add_extra_param("include_granted_scopes", "true")
+        .add_extra_param("prompt", "consent")
+        .set_pkce_challenge(challenge);
+    request = match scope {
+        GmailScope::ReadOnly => request.add_scope(Scope::new(GMAIL_READONLY.to_owned())),
+        GmailScope::ReadWrite => request
             .add_scope(Scope::new(GMAIL_MODIFY.to_owned()))
             .add_scope(Scope::new(GMAIL_SEND.to_owned())),
     };
@@ -225,7 +262,7 @@ mod tests {
         );
         assert_eq!(
             query_parameter(&url, "include_granted_scopes").as_deref(),
-            Some("false")
+            Some("true")
         );
 
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
