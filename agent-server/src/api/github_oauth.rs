@@ -37,14 +37,14 @@ impl GitHubOAuthState {
         let redirect_uri = std::env::var("GITHUB_APP_REDIRECT_URI").ok();
         let app_slug = std::env::var("GITHUB_APP_SLUG").ok();
         let encryption_key = std::env::var("EME_CREDENTIAL_ENCRYPTION_KEY").ok();
-        let configured = [
+        let github_credentials = [
             app_id.is_some(), private_key.is_some(), client_id.is_some(),
-            client_secret.is_some(), redirect_uri.is_some(), encryption_key.is_some(),
+            client_secret.is_some(), redirect_uri.is_some(),
         ];
-        if configured.iter().all(|value| !*value) {
+        if github_credentials.iter().all(|value| !*value) {
             return Ok(Self::disabled(app_slug));
         }
-        if configured.iter().any(|value| !*value) {
+        if github_credentials.iter().any(|value| !*value) || encryption_key.is_none() {
             return Err("GitHub integration requires GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET, GITHUB_APP_REDIRECT_URI, and EME_CREDENTIAL_ENCRYPTION_KEY".to_owned());
         }
         let private_key = private_key.unwrap_or_default().replace("\\n", "\n");
