@@ -19,6 +19,12 @@ pub struct GitHubUserToken {
     pub token_type: String,
     #[serde(default)]
     pub scope: String,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub expires_in: Option<u64>,
+    #[serde(default)]
+    pub refresh_token_expires_in: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -100,6 +106,44 @@ pub struct GitHubAuthenticatedUser {
     pub name: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+}
+
+/// Refresh an expiring GitHub App user access token.
+pub async fn refresh_user_token(
+    config: &GitHubOAuthConfig,
+    refresh_token: &str,
+) -> Result<GitHubUserToken, GitHubError> {
+    if refresh_token.trim().is_empty() {
+        return Err(GitHubError::Configuration("GitHub refresh token is empty".into()));
+    }
+    let client = Client::builder()
+        .user_agent("EME-AI-Platform")
+        .redirect(Policy::none())
+        .https_only(true)
+        .build()?;
+    let response = client
+        .post("https://github.com/login/oauth/access_token")
+        .header("Accept", "application/json")
+        .json(&serde_json::json!({
+            "client_id": config.client_id,
+            "client_secret": config.client_secret,
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token
+        }))
+        .send().await?;
+    let status = response.status();
+    let bytes = response.bytes().await?;
+    if !status.is_success() {
+        return Err(GitHubError::Api {
+            status: status.as_u16(),
+            message: String::from_utf8_lossy(&bytes).chars().take(512).collect(),
+        });
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if let Some(message) = value.get("error_description").and_then(|v| v.as_str()) {
+        return Err(GitHubError::Api { status: 400, message: message.to_owned() });
+    }
+    Ok(serde_json::from_value(value)?)
 }
 
 /// Resolve the stable GitHub account ID associated with an OAuth user token.
