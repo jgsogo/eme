@@ -161,7 +161,7 @@ impl Tool for GmailSearch {
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.search_emails".into(),
+                tool_name: "google.email.search".into(),
                 errors: vec!["query must be a non-empty Gmail search query".into()],
             })?;
         let max = args
@@ -240,7 +240,7 @@ impl Tool for GmailGetMessage {
                         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
             })
             .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.get_email".into(),
+                tool_name: "google.email.get".into(),
                 errors: vec!["message_id must be a non-empty Gmail message ID".into()],
             })?;
         let authorized = authorize(runtime, context, &args, false).await?;
@@ -293,14 +293,14 @@ impl Tool for GmailModifyMessage {
                         .all(|b| b.is_ascii_alphanumeric() || b == 45 || b == 95)
             })
             .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.modify_email".into(),
+                tool_name: "google.email.modify".into(),
                 errors: vec!["message_id must be a non-empty Gmail message ID".into()],
             })?;
         let add = string_array(&args, "add_label_ids")?;
         let remove = string_array(&args, "remove_label_ids")?;
         if add.is_empty() && remove.is_empty() {
             return Err(ToolError::InvalidArguments {
-                tool_name: "google.modify_email".into(),
+                tool_name: "google.email.modify".into(),
                 errors: vec!["Provide at least one label to add or remove.".into()],
             });
         }
@@ -339,7 +339,7 @@ impl Tool for GmailSendMessage {
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.send_email".into(),
+                tool_name: "google.email.send".into(),
                 errors: vec!["to must be a non-empty email address".into()],
             })?;
         let subject = args.get("subject").and_then(Value::as_str).unwrap_or("");
@@ -348,7 +348,7 @@ impl Tool for GmailSendMessage {
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| ToolError::InvalidArguments {
-                tool_name: "google.send_email".into(),
+                tool_name: "google.email.send".into(),
                 errors: vec!["body must be non-empty".into()],
             })?;
         if to.contains('\r')
@@ -359,7 +359,7 @@ impl Tool for GmailSendMessage {
             || subject.len() > 998
             || body.len() > 1_000_000
         {
-            return Err(ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["Email address or subject contains invalid header characters, or the message exceeds size limits.".into()] });
+            return Err(ToolError::InvalidArguments { tool_name: "google.email.send".into(), errors: vec!["Email address or subject contains invalid header characters, or the message exceeds size limits.".into()] });
         }
         let authorized = authorize(runtime, context, &args, true).await?;
         if !authorized
@@ -396,7 +396,7 @@ fn string_array(args: &Value, name: &str) -> Result<Vec<String>, ToolError> {
     };
     let Some(values) = value.as_array() else {
         return Err(ToolError::InvalidArguments {
-            tool_name: "google.modify_email".into(),
+            tool_name: "google.email.modify".into(),
             errors: vec![format!("{name} must be an array of strings")],
         });
     };
@@ -406,7 +406,7 @@ fn string_array(args: &Value, name: &str) -> Result<Vec<String>, ToolError> {
             v.as_str()
                 .map(str::to_owned)
                 .ok_or_else(|| ToolError::InvalidArguments {
-                    tool_name: "google.modify_email".into(),
+                    tool_name: "google.email.modify".into(),
                     errors: vec![format!("{name} must contain only strings")],
                 })
         })
