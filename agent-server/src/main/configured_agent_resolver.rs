@@ -32,6 +32,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use google_tool::GoogleCalendarRuntimeConfig;
+use github_tool::GitHubRuntimeConfig;
 use meal_planner::MealPlannerStore;
 use media_tools::MediaToolServices;
 use tasks_tool::TaskRegistry;
@@ -66,6 +67,7 @@ impl ConfiguredAgentResolver {
         meal_planner_store: MealPlannerStore,
         family_store: Arc<dyn FamilyStore>,
         google_runtime: Option<GoogleCalendarRuntimeConfig>,
+        github_runtime: Option<GitHubRuntimeConfig>,
         media_services: MediaToolServices,
         model_catalog_overrides: ModelCatalogOverrides,
     ) -> Result<Self> {
@@ -92,6 +94,8 @@ impl ConfiguredAgentResolver {
         rabel_tool::register_tools(&mut tools).context("registering RABEL tools")?;
         google_tool::register_tools(&mut tools, google_runtime)
             .context("registering Google tools")?;
+        github_tool::register_tools(&mut tools, github_runtime)
+            .context("registering GitHub tools")?;
         tavily_tool::register_tools(&mut tools).context("registering Tavily tools")?;
         common_tools::register_tools(&mut tools).context("registering common tools")?;
         mercadona_tool::register_tools(&mut tools).context("registering Mercadona tools")?;
