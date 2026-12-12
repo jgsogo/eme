@@ -303,6 +303,7 @@ dependencies = [
  "meteosource-tool",
  "notes-tools",
  "rabel-tool",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.11.3",
