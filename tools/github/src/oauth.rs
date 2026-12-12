@@ -90,7 +90,6 @@ pub async fn exchange_code(
     Ok(serde_json::from_value(value)?)
 }
 
-
 /// Authenticated GitHub account identity returned by GET /user.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubAuthenticatedUser {
@@ -107,7 +106,9 @@ pub async fn fetch_authenticated_user(
     access_token: &str,
 ) -> Result<GitHubAuthenticatedUser, GitHubError> {
     if access_token.trim().is_empty() {
-        return Err(GitHubError::Configuration("GitHub user token is empty".into()));
+        return Err(GitHubError::Configuration(
+            "GitHub user token is empty".into(),
+        ));
     }
     let client = Client::builder()
         .user_agent("EME-AI-Platform")
