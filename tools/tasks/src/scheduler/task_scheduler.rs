@@ -61,23 +61,27 @@ async fn task_tool_context(
 ) -> Result<ToolContext, String> {
     // New tasks are owned by stable EME user IDs. Resolve legacy transport-scoped
     // owners as well, so tasks created before identity migration remain executable.
-    let telegram_identity = match UserId::from_str(&task.user_id) {
-        Ok(user_id) => identities
-            .find_identity_for_user("telegram", user_id)
-            .map_err(|error| format!("resolving task owner's Telegram identity: {error}"))?,
+    let (user_id, telegram_id) = match UserId::from_str(&task.user_id) {
+        Ok(user_id) => {
+            let telegram_id = identities
+                .find_identity_for_user("telegram", user_id)
+                .map_err(|error| format!("resolving task owner's Telegram identity: {error}"))?
+                .map(|identity| identity.subject);
+            (user_id, telegram_id)
+        }
         Err(_) => {
             let subject = task
                 .user_id
                 .strip_prefix("telegram:")
                 .filter(|subject| !subject.is_empty())
                 .ok_or_else(|| "task owner identifier is invalid".to_owned())?;
-            identities
+            let identity = identities
                 .find_identity("telegram", subject)
                 .map_err(|error| format!("resolving legacy task owner identity: {error}"))?
+                .ok_or_else(|| "legacy task owner identity no longer exists".to_owned())?;
+            (identity.user_id, Some(identity.subject))
         }
-    }
-    .ok_or_else(|| "task owner has no linked Telegram identity".to_owned())?;
-    let user_id = telegram_identity.user_id;
+    };
     let user = identities
         .get_user(user_id)
         .map_err(|error| format!("loading task owner profile: {error}"))?;
@@ -112,7 +116,7 @@ async fn task_tool_context(
     Ok(ToolContext {
         user_id: Some(user_id.to_string()),
         timezone: user.and_then(|profile| profile.timezone),
-        telegram_id: Some(telegram_identity.subject),
+        telegram_id,
         family,
         families,
         ..ToolContext::default()
