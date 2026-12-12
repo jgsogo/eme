@@ -3,7 +3,7 @@
 use std::{collections::HashMap, str::FromStr};
 
 use agent_runtime::ToolContext;
-use agent_service::{rebuild_tool_context, resolve_user_owner, FamilyService, RunId, RunManager};
+use agent_service::{FamilyService, RunId, RunManager, rebuild_tool_context, resolve_user_owner};
 use agent_storage::{
     ConversationId, FileUserIdentityStore, RunStore, SqliteConversationStore, SqliteExecutionStore,
     StoredRun, StoredRunStatus, UserIdentityStore,
@@ -51,24 +51,20 @@ pub(super) async fn recover_interrupted_runs(
         let run_id = RunId::from_uuid(run.id);
         let context = match rebuild_context(&run, conversations, identities, families).await {
             Ok(Some(context)) => Some(context),
-            Ok(None) => match rebuild_task_context(
-                run_id,
-                manager,
-                tasks,
-                identities,
-                families,
-            )
-            .await
+            Ok(None) => match rebuild_task_context(run_id, manager, tasks, identities, families)
+                .await
             {
                 Ok(Some(context)) => Some(context),
-                Ok(None) => match rebuild_api_run_context(run.id, &run_owners, identities, families).await {
-                    Ok(context) => context,
-                    Err(error) => {
-                        skipped += 1;
-                        warn!(%run_id, %error, "skipping interrupted API run because trusted context reconstruction failed");
-                        continue;
+                Ok(None) => {
+                    match rebuild_api_run_context(run.id, &run_owners, identities, families).await {
+                        Ok(context) => context,
+                        Err(error) => {
+                            skipped += 1;
+                            warn!(%run_id, %error, "skipping interrupted API run because trusted context reconstruction failed");
+                            continue;
+                        }
                     }
-                },
+                }
                 Err(error) => {
                     skipped += 1;
                     warn!(%run_id, %error, "skipping interrupted task run because trusted context reconstruction failed");
@@ -119,9 +115,7 @@ async fn rebuild_context(
         .get(conversation_id)
         .map_err(|error| format!("could not load owning conversation: {error}"))?;
 
-    let Some((user_id, telegram_id)) =
-        resolve_user_owner(&conversation.owner, identities)?
-    else {
+    let Some((user_id, telegram_id)) = resolve_user_owner(&conversation.owner, identities)? else {
         return Ok(None);
     };
 
@@ -377,8 +371,8 @@ mod tests {
 
     #[tokio::test]
     async fn startup_recovery_requeues_a_scheduled_run_owned_by_a_non_telegram_user() {
-        let directory = std::env::temp_dir()
-            .join(format!("eme-task-run-recovery-{}", Uuid::new_v4()));
+        let directory =
+            std::env::temp_dir().join(format!("eme-task-run-recovery-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let database = directory.join("platform.sqlite");
         let conversations = SqliteConversationStore::open(&database).unwrap();
@@ -473,8 +467,8 @@ mod tests {
 
     #[tokio::test]
     async fn startup_recovery_requeues_a_direct_api_run_from_persisted_user_ownership() {
-        let directory = std::env::temp_dir()
-            .join(format!("eme-api-run-recovery-{}", Uuid::new_v4()));
+        let directory =
+            std::env::temp_dir().join(format!("eme-api-run-recovery-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let database = directory.join("platform.sqlite");
         let conversations = SqliteConversationStore::open(&database).unwrap();
