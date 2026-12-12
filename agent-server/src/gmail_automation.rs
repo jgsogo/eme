@@ -390,10 +390,16 @@ async fn poll_due_accounts(
 async fn dispatch_pending(store:&GmailAutomationStore,manager:&RunManager,identities:&Arc<FileUserIdentityStore>,auth:&Arc<TelegramAuth>)->Result<(),String>{
     for (id,user,agent,prompt,conversation_id,_artifact) in store.pending()? {
         let user_id=UserId::from_str(&user).map_err(|e|e.to_string())?;
-        let run_id=manager.submit(agent,prompt,vec![],ToolContext{user_id:Some(user.clone()),conversation_id:Some(conversation_id),..ToolContext::default()}).await.map_err(|e|e.to_string())?;
-        if let Some(identity)=identities.find_identity_for_user("telegram",user_id).map_err(|e|e.to_string())? {
-            auth.register_run(run_id.to_string(),&format!("telegram:{}",identity.subject));
-        }
+        let identity=identities.find_identity_for_user("telegram",user_id)
+            .map_err(|e|e.to_string())?
+            .ok_or_else(||format!("no Telegram identity is linked to Gmail automation owner {user}"))?;
+        let run_id=manager.submit(
+            agent,
+            prompt,
+            vec![],
+            ToolContext{user_id:Some(user.clone()),conversation_id:Some(conversation_id),..ToolContext::default()},
+        ).await.map_err(|e|e.to_string())?;
+        auth.register_run(run_id.to_string(),&format!("telegram:{}",identity.subject));
         store.mark_submitted(id,&run_id.to_string())?;
     }
     Ok(())
