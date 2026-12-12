@@ -97,14 +97,16 @@ impl GoogleOAuthState {
         let oauth = self.config.clone()?;
         let connections = self.store.clone()?;
         let calendars = self.calendar_store.clone()?;
+        let connections = Arc::new(connections);
         let access = Arc::new(GoogleCalendarAccessService::new(
             Arc::new(calendars),
-            Arc::new(connections),
+            connections.clone(),
             families,
         ));
         Some(GoogleCalendarRuntimeConfig::new(
             oauth,
             access,
+            connections,
             self.token_manager.clone(),
         ))
     }
@@ -179,12 +181,14 @@ async fn start_oauth(
         CalendarScope::ReadOnly => vec![
             "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
             "https://www.googleapis.com/auth/calendar.events.readonly".to_owned(),
+            "https://www.googleapis.com/auth/gmail.readonly".to_owned(),
             "openid".to_owned(),
             "email".to_owned(),
         ],
         CalendarScope::ReadWrite => vec![
             "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
             "https://www.googleapis.com/auth/calendar.events".to_owned(),
+            "https://www.googleapis.com/auth/gmail.modify".to_owned(),
             "openid".to_owned(),
             "email".to_owned(),
         ],
