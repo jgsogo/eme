@@ -573,4 +573,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
+    #[tokio::test]
+    async fn startup_recovery_requeues_a_direct_api_run_from_persisted_user_ownership() {
+        let directory = std::env::temp_dir()
+            .join(format!("eme-api-run-recovery-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let database = directory.join("platform.sqlite");
+        let conversations = SqliteConversationStore::open(&database).unwrap();
+        let identities = FileUserIdentityStore::open(directory.join("users.json")).unwrap();
+        let user = identities.create_user("API owner", None).unwrap();
+        let execution_store = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+        let run_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+        execution_store
+            .insert_run(StoredRun {
+                id: run_id,
+                conversation_id: None,
+                agent: "assistant".into(),
+                input: "run after restart".into(),
+                status: StoredRunStatus::Queued,
+                created_at: now,
+                started_at: None,
+                finished_at: None,
+                response: None,
+                error: None,
+            })
+            .await
+            .unwrap();
+        execution_store
+            .associate_run_owner(run_id, &user.id.to_string())
+            .await
+            .unwrap();
+
+        let family_store: Arc<dyn FamilyStore> = Arc::new(InMemoryFamilyStore::default());
+        let invitation_store: Arc<dyn FamilyInvitationStore> = Arc::new(
+            InMemoryFamilyInvitationStore::new(Arc::clone(&family_store)),
+        );
+        let families = FamilyService::new(family_store, invitation_store);
+        let tasks = TaskRegistry::load(directory.join("tasks")).unwrap();
+        let manager = RunManager::new(Arc::new(NonTelegramCompletingExecutor), 1, 4)
+            .unwrap()
+            .with_storage(execution_store.clone());
+
+        recover_interrupted_runs(
+            &manager,
+            &execution_store,
+            &conversations,
+            &identities,
+            &families,
+            &tasks,
+        )
+        .await
+        .unwrap();
+
+        let id = RunId::from_uuid(run_id);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if manager
+                    .get(id)
+                    .await
+                    .is_some_and(|run| run.status == RunStatus::Completed)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("API run should complete after startup recovery");
+        assert_eq!(
+            manager.get(id).await.unwrap().response.as_deref(),
+            Some("task recovered")
+        );
+
+        drop(manager);
+        drop(execution_store);
+        drop(conversations);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
 }
