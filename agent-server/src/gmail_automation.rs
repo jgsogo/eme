@@ -13,7 +13,9 @@ use agent_artifacts::{
 };
 use agent_runtime::ToolContext;
 use agent_service::RunManager;
-use agent_storage::{FileUserIdentityStore, SqliteArtifactStore, SqliteExecutionStore, UserId, UserIdentityStore};
+use agent_storage::{
+    FileUserIdentityStore, SqliteArtifactStore, SqliteExecutionStore, UserId, UserIdentityStore,
+};
 use chrono::{DateTime, Utc};
 use google_tool::{GmailPollingClient, GoogleCalendarRuntimeConfig};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -389,7 +391,9 @@ pub fn start_gmail_automation_poller(
             if let Err(error) = poll_due_accounts(&store, &runtime, &artifacts).await {
                 warn!(%error,"Gmail polling pass failed");
             }
-            if let Err(error) = dispatch_pending(&store, &manager, &identities, &execution, &auth).await {
+            if let Err(error) =
+                dispatch_pending(&store, &manager, &identities, &execution, &auth).await
+            {
                 warn!(%error,"Gmail automation dispatch pass failed");
             }
         }
