@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubRepositoryGetFile {
     runtime: Option<GitHubRuntimeConfig>,
@@ -75,6 +75,7 @@ impl Tool for GitHubRepositoryGetFile {
             .map_err(|error| ToolError::Execution(error.to_string()))?;
         let text = String::from_utf8(bytes)
             .map_err(|_| ToolError::Execution("file is not UTF-8 text".into()))?;
+        audit::record(context, user_id, repository, "repository.get_file", false);
         Ok(json!({"repository":repository,"path":path,"content":text}).to_string())
     }
 }
