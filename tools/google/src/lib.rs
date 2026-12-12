@@ -52,7 +52,7 @@ pub fn register_tools(
     )?;
     registry.register_from_file(
         data_dir.join("calendar_update_event.toml"),
-        google_calendar_write_tools::GoogleCalendarUpdateEvent::new(runtime),
+        google_calendar_write_tools::GoogleCalendarUpdateEvent::new(runtime.clone()),
     )?;
     registry.register_from_file(
         data_dir.join("gmail_search.toml"),
