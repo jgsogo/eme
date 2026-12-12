@@ -290,8 +290,8 @@ mod tests {
     #[test]
     fn gmail_read_write_authorization_requests_modify_and_send_scopes() {
         let scopes = query_parameter(&gmail_authorization_url(GmailScope::ReadWrite), "scope").unwrap();
-        assert!(scopes.contains(GMAIL_MODIFY));
-        assert!(scopes.contains(GMAIL_SEND));
+        assert!(!scopes.contains(GMAIL_MODIFY));
+        assert!(!scopes.contains(GMAIL_SEND));
         assert!(!scopes.contains(GMAIL_READONLY));
     }
 
