@@ -2,7 +2,7 @@
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubIssueGet { runtime: Option<GitHubRuntimeConfig> }
 impl GitHubIssueGet { pub(crate) fn new(runtime: Option<GitHubRuntimeConfig>) -> Self { Self { runtime } } }
@@ -18,6 +18,7 @@ impl Tool for GitHubIssueGet {
         let client=runtime.client_for_repository(user_id,repository,false).await.map_err(execution)?;
         let issue:Value=client.get(&format!("/repos/{repository}/issues/{number}")).await.map_err(execution)?;
         if issue.get("pull_request").is_some(){return Err(ToolError::Execution("the requested number is a pull request, not an issue".into()))}
+        audit::record(context, user_id, repository, "issue.get", false);
         Ok(json!({"repository":repository,"issue":issue}).to_string())
     }
 }
