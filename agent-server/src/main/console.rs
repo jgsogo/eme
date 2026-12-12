@@ -1017,7 +1017,7 @@ pub(super) async fn gmail_automations_page() -> impl Responder {
 pub(super) async fn mobile_gmail_automations_page() -> impl Responder {
     HttpResponse::Ok()
         .content_type("text/html; charset=utf-8")
-        .body(include_str!("../../static/gmail_automations.html"))
+        .body(include_str!("../../static/mobile_gmail_automations.html"))
 }
 
 #[get("/assets/gmail-automations.js")]
