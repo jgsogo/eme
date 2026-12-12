@@ -34,6 +34,7 @@ const CALENDAR_EVENTS_READONLY: &str = "https://www.googleapis.com/auth/calendar
 const CALENDAR_EVENTS: &str = "https://www.googleapis.com/auth/calendar.events";
 const GMAIL_READONLY: &str = "https://www.googleapis.com/auth/gmail.readonly";
 const GMAIL_MODIFY: &str = "https://www.googleapis.com/auth/gmail.modify";
+const GMAIL_SEND: &str = "https://www.googleapis.com/auth/gmail.send";
 
 fn client_id(config: &GoogleOAuthConfig) -> ClientId {
     ClientId::new(config.client_id.clone())
@@ -95,7 +96,8 @@ pub fn authorization_request(
             .add_scope(Scope::new(GMAIL_READONLY.to_owned())),
         CalendarScope::ReadWrite => request
             .add_scope(Scope::new(CALENDAR_EVENTS.to_owned()))
-            .add_scope(Scope::new(GMAIL_MODIFY.to_owned())),
+            .add_scope(Scope::new(GMAIL_MODIFY.to_owned()))
+            .add_scope(Scope::new(GMAIL_SEND.to_owned())),
     };
     let (url, state) = request.url();
     Ok(PendingAuthorization {
@@ -242,6 +244,7 @@ mod tests {
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS));
         assert!(scopes.contains(GMAIL_MODIFY));
+        assert!(scopes.contains(GMAIL_SEND));
         assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS_READONLY));
         assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_READONLY));
     }
