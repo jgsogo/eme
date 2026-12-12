@@ -64,7 +64,11 @@ pub fn register_tools(
     )?;
     registry.register_from_file(
         data_dir.join("gmail_modify_message.toml"),
-        gmail::GmailModifyMessage::new(runtime),
+        gmail::GmailModifyMessage::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_send_email.toml"),
+        gmail::GmailSendMessage::new(runtime),
     )?;
 
     Ok(())
