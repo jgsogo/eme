@@ -9,10 +9,9 @@ use actix_web::{
     web::{self, Data, Json, Path as PathParam, Query},
 };
 use agent_storage::{
-    ExternalConnection, ExternalConnectionId, ExternalConnectionStatus,
-    ExternalConnectionStore, FileUserIdentityStore, GitHubRepositoryAccess,
-    SqliteExternalConnectionStore, SqliteGitHubRepositoryStore, NewExternalAuthorization,
-    NewExternalConnection, UserId, UserIdentityStore,
+    ExternalConnection, ExternalConnectionId, ExternalConnectionStatus, ExternalConnectionStore,
+    FileUserIdentityStore, GitHubRepositoryAccess, NewExternalAuthorization, NewExternalConnection,
+    SqliteExternalConnectionStore, SqliteGitHubRepositoryStore, UserId, UserIdentityStore,
 };
 use chrono::{Duration as ChronoDuration, Utc};
 use github_tool::{
@@ -38,8 +37,12 @@ impl GitHubOAuthState {
         let app_slug = std::env::var("GITHUB_APP_SLUG").ok();
         let encryption_key = std::env::var("EME_CREDENTIAL_ENCRYPTION_KEY").ok();
         let configured = [
-            app_id.is_some(), private_key.is_some(), client_id.is_some(),
-            client_secret.is_some(), redirect_uri.is_some(), encryption_key.is_some(),
+            app_id.is_some(),
+            private_key.is_some(),
+            client_id.is_some(),
+            client_secret.is_some(),
+            redirect_uri.is_some(),
+            encryption_key.is_some(),
         ];
         if configured.iter().all(|value| !*value) {
             return Ok(Self::disabled(app_slug));
@@ -83,30 +86,39 @@ impl GitHubOAuthState {
     }
 
     fn enabled(&self) -> bool {
-        self.app.is_some() && self.oauth.is_some()
-            && self.connections.is_some() && self.repositories.is_some()
+        self.app.is_some()
+            && self.oauth.is_some()
+            && self.connections.is_some()
+            && self.repositories.is_some()
     }
 
     pub fn runtime(&self) -> Option<GitHubRuntimeConfig> {
         let app = self.app.clone()?;
         let connections = Arc::new(self.connections.clone()?);
         let repositories = Arc::new(self.repositories.clone()?);
-        Some(GitHubRuntimeConfig::new(Arc::new(GitHubServerAccessProvider {
-            app,
-            connections,
-            repositories,
-            clients: self.clients.clone(),
-        })))
+        Some(GitHubRuntimeConfig::new(Arc::new(
+            GitHubServerAccessProvider {
+                app,
+                connections,
+                repositories,
+                clients: self.clients.clone(),
+            },
+        )))
     }
 
     fn installation_url(&self) -> Option<String> {
-        self.app_slug.as_ref().map(|slug| format!("https://github.com/apps/{slug}/installations/new"))
+        self.app_slug
+            .as_ref()
+            .map(|slug| format!("https://github.com/apps/{slug}/installations/new"))
     }
 }
 
 fn parse_encryption_key(value: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 || !value.is_ascii() {
-        return Err("EME_CREDENTIAL_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters".to_owned());
+        return Err(
+            "EME_CREDENTIAL_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters"
+                .to_owned(),
+        );
     }
     let mut key = [0_u8; 32];
     for (index, byte) in key.iter_mut().enumerate() {
@@ -122,12 +134,15 @@ fn current_user_id(
     auth: &crate::auth::TelegramAuth,
     identities: &FileUserIdentityStore,
 ) -> Result<UserId, HttpResponse> {
-    let owner = auth.owner_for_request(request)
+    let owner = auth
+        .owner_for_request(request)
         .ok_or_else(|| HttpResponse::Unauthorized().finish())?;
-    let subject = owner.strip_prefix("telegram:")
+    let subject = owner
+        .strip_prefix("telegram:")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| HttpResponse::Unauthorized().finish())?;
-    let identity = identities.find_identity("telegram", subject)
+    let identity = identities
+        .find_identity("telegram", subject)
         .map_err(|_| HttpResponse::InternalServerError().finish())?
         .ok_or_else(|| HttpResponse::Unauthorized().finish())?;
     Ok(identity.user_id)
@@ -141,12 +156,17 @@ fn active_github_connection<'a>(
     async move {
         let id = ExternalConnectionId::from_str(id)
             .map_err(|_| HttpResponse::BadRequest().body("Invalid GitHub connection ID"))?;
-        let connection = store.get_connection(owner, id).await
+        let connection = store
+            .get_connection(owner, id)
+            .await
             .map_err(|error| {
                 tracing::error!(%error, "could not load GitHub connection");
                 HttpResponse::InternalServerError().finish()
             })?
-            .filter(|connection| connection.provider == "github" && connection.status == ExternalConnectionStatus::Active)
+            .filter(|connection| {
+                connection.provider == "github"
+                    && connection.status == ExternalConnectionStatus::Active
+            })
             .ok_or_else(|| HttpResponse::NotFound().finish())?;
         Ok(connection)
     }
@@ -223,7 +243,10 @@ async fn start_oauth(
         Ok(id) => id,
         Err(response) => return response,
     };
-    let config = state.oauth.as_ref().expect("enabled state has OAuth config");
+    let config = state
+        .oauth
+        .as_ref()
+        .expect("enabled state has OAuth config");
     let nonce = Uuid::new_v4().simple().to_string();
     let url = match authorization_url(config, &nonce) {
         Ok(url) => url,
@@ -232,17 +255,23 @@ async fn start_oauth(
             return HttpResponse::BadGateway().finish();
         }
     };
-    let store = state.connections.as_ref().expect("enabled state has connection store");
-    if let Err(error) = store.begin_authorization(NewExternalAuthorization {
-        user_id: owner,
-        provider: "github".into(),
-        state: nonce,
-        // GitHub's authorization-code exchange does not use PKCE in this flow.
-        // The shared provider-independent authorization store requires a verifier.
-        pkce_verifier: Uuid::new_v4().to_string(),
-        requested_scopes: vec!["github-app-user-authorization".into()],
-        expires_at: Utc::now() + ChronoDuration::minutes(AUTHORIZATION_TTL_MINUTES),
-    }).await {
+    let store = state
+        .connections
+        .as_ref()
+        .expect("enabled state has connection store");
+    if let Err(error) = store
+        .begin_authorization(NewExternalAuthorization {
+            user_id: owner,
+            provider: "github".into(),
+            state: nonce,
+            // GitHub's authorization-code exchange does not use PKCE in this flow.
+            // The shared provider-independent authorization store requires a verifier.
+            pkce_verifier: Uuid::new_v4().to_string(),
+            requested_scopes: vec!["github-app-user-authorization".into()],
+            expires_at: Utc::now() + ChronoDuration::minutes(AUTHORIZATION_TTL_MINUTES),
+        })
+        .await
+    {
         tracing::error!(%error, "could not persist GitHub OAuth state");
         return HttpResponse::InternalServerError().finish();
     }
@@ -268,8 +297,14 @@ async fn oauth_callback(
         Ok(id) => id,
         Err(response) => return response,
     };
-    let store = state.connections.as_ref().expect("enabled state has connection store");
-    let consumed = match store.consume_authorization("github", &query.state, Utc::now()).await {
+    let store = state
+        .connections
+        .as_ref()
+        .expect("enabled state has connection store");
+    let consumed = match store
+        .consume_authorization("github", &query.state, Utc::now())
+        .await
+    {
         Ok(value) => value,
         Err(error) => {
             tracing::warn!(%error, "rejected GitHub OAuth callback state");
@@ -285,7 +320,10 @@ async fn oauth_callback(
     let Some(code) = query.code.as_ref().filter(|value| !value.trim().is_empty()) else {
         return HttpResponse::BadRequest().body("GitHub did not return an authorization code");
     };
-    let config = state.oauth.as_ref().expect("enabled state has OAuth config");
+    let config = state
+        .oauth
+        .as_ref()
+        .expect("enabled state has OAuth config");
     let token = match exchange_code(config, code).await {
         Ok(token) => token,
         Err(error) => {
@@ -303,14 +341,22 @@ async fn oauth_callback(
     // ExternalConnectionStore encrypts this credential at rest. GitHub user
     // tokens are used only for installation/repository discovery; agent tools
     // use short-lived installation tokens issued by the GitHub App.
-    let connection = match store.create_connection(NewExternalConnection {
-        owner_id: owner,
-        provider: "github".into(),
-        provider_subject: identity.id.to_string(),
-        display_email: Some(identity.login.clone()),
-        refresh_token: token.access_token,
-        granted_scopes: token.scope.split_whitespace().filter(|s| !s.is_empty()).map(str::to_owned).collect(),
-    }).await {
+    let connection = match store
+        .create_connection(NewExternalConnection {
+            owner_id: owner,
+            provider: "github".into(),
+            provider_subject: identity.id.to_string(),
+            display_email: Some(identity.login.clone()),
+            refresh_token: token.access_token,
+            granted_scopes: token
+                .scope
+                .split_whitespace()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        })
+        .await
+    {
         Ok(connection) => connection,
         Err(error) => {
             tracing::error!(%error, "could not persist GitHub connection");
@@ -330,20 +376,41 @@ async fn list_connections(
     identities: Data<Arc<FileUserIdentityStore>>,
     state: Data<GitHubOAuthState>,
 ) -> impl Responder {
-    if !state.enabled() { return HttpResponse::ServiceUnavailable().finish(); }
-    let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
-    let connections = match state.connections.as_ref().unwrap().list_connections(owner).await {
-        Ok(values) => values,
-        Err(error) => { tracing::error!(%error, "could not list GitHub connections"); return HttpResponse::InternalServerError().finish(); }
+    if !state.enabled() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let owner = match current_user_id(&request, &auth, &identities) {
+        Ok(id) => id,
+        Err(response) => return response,
     };
-    HttpResponse::Ok().json(connections.into_iter()
-        .filter(|connection| connection.provider == "github")
-        .map(|connection| GitHubConnectionResponse {
-            id: connection.id.to_string(),
-            login: connection.display_email.clone().unwrap_or_else(|| format!("GitHub account {}", connection.provider_subject)),
-            status: format!("{:?}", connection.status).to_lowercase(),
-            installation_url: state.installation_url(),
-        }).collect::<Vec<_>>())
+    let connections = match state
+        .connections
+        .as_ref()
+        .unwrap()
+        .list_connections(owner)
+        .await
+    {
+        Ok(values) => values,
+        Err(error) => {
+            tracing::error!(%error, "could not list GitHub connections");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
+    HttpResponse::Ok().json(
+        connections
+            .into_iter()
+            .filter(|connection| connection.provider == "github")
+            .map(|connection| GitHubConnectionResponse {
+                id: connection.id.to_string(),
+                login: connection
+                    .display_email
+                    .clone()
+                    .unwrap_or_else(|| format!("GitHub account {}", connection.provider_subject)),
+                status: format!("{:?}", connection.status).to_lowercase(),
+                installation_url: state.installation_url(),
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 #[get("/installations")]
@@ -354,19 +421,47 @@ async fn list_installations(
     state: Data<GitHubOAuthState>,
     query: Query<ConnectionQuery>,
 ) -> impl Responder {
-    if !state.enabled() { return HttpResponse::ServiceUnavailable().finish(); }
-    let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
+    if !state.enabled() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let owner = match current_user_id(&request, &auth, &identities) {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
     let store = state.connections.as_ref().unwrap();
-    let connection = match active_github_connection(store, owner, &query.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
-    let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
+    let connection = match active_github_connection(store, owner, &query.connection_id).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let token = match store.refresh_token(owner, connection.id).await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not decrypt GitHub user token");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
+    let client = match GitHubUserClient::new(token) {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not create GitHub user client");
+            return HttpResponse::BadGateway().finish();
+        }
+    };
     match client.installations().await {
-        Ok(installations) => HttpResponse::Ok().json(installations.into_iter().map(|installation| GitHubInstallationResponse {
-            id: installation.id,
-            account: installation.account.login,
-            repository_selection: installation.repository_selection,
-        }).collect::<Vec<_>>()),
-        Err(error) => { tracing::warn!(%error, "GitHub installation discovery failed"); HttpResponse::BadGateway().finish() }
+        Ok(installations) => HttpResponse::Ok().json(
+            installations
+                .into_iter()
+                .map(|installation| GitHubInstallationResponse {
+                    id: installation.id,
+                    account: installation.account.login,
+                    repository_selection: installation.repository_selection,
+                })
+                .collect::<Vec<_>>(),
+        ),
+        Err(error) => {
+            tracing::warn!(%error, "GitHub installation discovery failed");
+            HttpResponse::BadGateway().finish()
+        }
     }
 }
 
@@ -379,37 +474,86 @@ async fn list_installation_repositories(
     connection: Query<ConnectionQuery>,
     installation_id: PathParam<u64>,
 ) -> impl Responder {
-    if !state.enabled() { return HttpResponse::ServiceUnavailable().finish(); }
-    let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
+    if !state.enabled() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let owner = match current_user_id(&request, &auth, &identities) {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
     let store = state.connections.as_ref().unwrap();
-    let connection = match active_github_connection(store, owner, &connection.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
-    let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
-    let installations = match client.installations().await { Ok(v) => v, Err(error) => { tracing::warn!(%error, "GitHub installation discovery failed"); return HttpResponse::BadGateway().finish(); } };
-    if !installations.iter().any(|installation| installation.id == *installation_id) {
-        return HttpResponse::Forbidden().body("Installation is not accessible to this GitHub account");
+    let connection = match active_github_connection(store, owner, &connection.connection_id).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let token = match store.refresh_token(owner, connection.id).await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not decrypt GitHub user token");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
+    let client = match GitHubUserClient::new(token) {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not create GitHub user client");
+            return HttpResponse::BadGateway().finish();
+        }
+    };
+    let installations = match client.installations().await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::warn!(%error, "GitHub installation discovery failed");
+            return HttpResponse::BadGateway().finish();
+        }
+    };
+    if !installations
+        .iter()
+        .any(|installation| installation.id == *installation_id)
+    {
+        return HttpResponse::Forbidden()
+            .body("Installation is not accessible to this GitHub account");
     }
     let remote = match client.installation_repositories(*installation_id).await {
         Ok(v) => v,
-        Err(error) => { tracing::warn!(%error, "GitHub repository discovery failed"); return HttpResponse::BadGateway().finish(); }
-    };
-    let selected = match state.repositories.as_ref().unwrap().list_for_connection(owner, connection.id).await {
-        Ok(v) => v,
-        Err(error) => { tracing::error!(%error, "could not load GitHub repository policy"); return HttpResponse::InternalServerError().finish(); }
-    };
-    HttpResponse::Ok().json(remote.into_iter().map(|repository| {
-        let policy = selected.iter().find(|item| item.repository_id == repository.id && item.installation_id == *installation_id);
-        GitHubRepositoryResponse {
-            id: repository.id,
-            name: repository.name,
-            full_name: repository.full_name,
-            private: repository.private,
-            default_branch: repository.default_branch,
-            selected: policy.is_some_and(|item| item.read_enabled),
-            read_enabled: policy.is_some_and(|item| item.read_enabled),
-            write_enabled: policy.is_some_and(|item| item.write_enabled),
+        Err(error) => {
+            tracing::warn!(%error, "GitHub repository discovery failed");
+            return HttpResponse::BadGateway().finish();
         }
-    }).collect::<Vec<_>>())
+    };
+    let selected = match state
+        .repositories
+        .as_ref()
+        .unwrap()
+        .list_for_connection(owner, connection.id)
+        .await
+    {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not load GitHub repository policy");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
+    HttpResponse::Ok().json(
+        remote
+            .into_iter()
+            .map(|repository| {
+                let policy = selected.iter().find(|item| {
+                    item.repository_id == repository.id && item.installation_id == *installation_id
+                });
+                GitHubRepositoryResponse {
+                    id: repository.id,
+                    name: repository.name,
+                    full_name: repository.full_name,
+                    private: repository.private,
+                    default_branch: repository.default_branch,
+                    selected: policy.is_some_and(|item| item.read_enabled),
+                    read_enabled: policy.is_some_and(|item| item.read_enabled),
+                    write_enabled: policy.is_some_and(|item| item.write_enabled),
+                }
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 #[put("/repositories")]
@@ -420,30 +564,73 @@ async fn save_repositories(
     state: Data<GitHubOAuthState>,
     body: Json<SaveRepositoriesRequest>,
 ) -> impl Responder {
-    if !state.enabled() { return HttpResponse::ServiceUnavailable().finish(); }
-    let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
+    if !state.enabled() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let owner = match current_user_id(&request, &auth, &identities) {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
     if body.installation_id == 0 || body.repositories.len() > 1000 {
         return HttpResponse::BadRequest().body("Invalid installation or repository selection");
     }
-    if body.repositories.iter().any(|repo| repo.write && !repo.read) {
+    if body
+        .repositories
+        .iter()
+        .any(|repo| repo.write && !repo.read)
+    {
         return HttpResponse::BadRequest().body("Write access requires read access");
     }
     let store = state.connections.as_ref().unwrap();
-    let connection = match active_github_connection(store, owner, &body.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
-    let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
-    let installations = match client.installations().await { Ok(v) => v, Err(error) => { tracing::warn!(%error, "GitHub installation discovery failed"); return HttpResponse::BadGateway().finish(); } };
-    if !installations.iter().any(|installation| installation.id == body.installation_id) {
-        return HttpResponse::Forbidden().body("Installation is not accessible to this GitHub account");
+    let connection = match active_github_connection(store, owner, &body.connection_id).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let token = match store.refresh_token(owner, connection.id).await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not decrypt GitHub user token");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
+    let client = match GitHubUserClient::new(token) {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not create GitHub user client");
+            return HttpResponse::BadGateway().finish();
+        }
+    };
+    let installations = match client.installations().await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::warn!(%error, "GitHub installation discovery failed");
+            return HttpResponse::BadGateway().finish();
+        }
+    };
+    if !installations
+        .iter()
+        .any(|installation| installation.id == body.installation_id)
+    {
+        return HttpResponse::Forbidden()
+            .body("Installation is not accessible to this GitHub account");
     }
     let remote = match client.installation_repositories(body.installation_id).await {
         Ok(v) => v,
-        Err(error) => { tracing::warn!(%error, "GitHub repository discovery failed"); return HttpResponse::BadGateway().finish(); }
+        Err(error) => {
+            tracing::warn!(%error, "GitHub repository discovery failed");
+            return HttpResponse::BadGateway().finish();
+        }
     };
     let mut selected = Vec::new();
     for requested in &body.repositories {
-        let Some(repository) = remote.iter().find(|repository| repository.id == requested.repository_id && repository.full_name.eq_ignore_ascii_case(&requested.full_name)) else {
-            return HttpResponse::BadRequest().body("Repository selection contains an item outside this installation");
+        let Some(repository) = remote.iter().find(|repository| {
+            repository.id == requested.repository_id
+                && repository
+                    .full_name
+                    .eq_ignore_ascii_case(&requested.full_name)
+        }) else {
+            return HttpResponse::BadRequest()
+                .body("Repository selection contains an item outside this installation");
         };
         if requested.read {
             selected.push(GitHubRepositoryAccess {
@@ -456,12 +643,21 @@ async fn save_repositories(
             });
         }
     }
-    match state.repositories.as_ref().unwrap().replace_selection(owner, connection.id, body.installation_id, selected).await {
+    match state
+        .repositories
+        .as_ref()
+        .unwrap()
+        .replace_selection(owner, connection.id, body.installation_id, selected)
+        .await
+    {
         Ok(()) => {
             tracing::info!(audit_event = "github_repository_policy_updated", user_id = %owner, connection_id = %connection.id, installation_id = body.installation_id, selected_repository_count = body.repositories.iter().filter(|repo| repo.read).count(), "GitHub repository policy updated");
             HttpResponse::NoContent().finish()
         }
-        Err(error) => { tracing::error!(%error, "could not persist GitHub repository policy"); HttpResponse::InternalServerError().finish() }
+        Err(error) => {
+            tracing::error!(%error, "could not persist GitHub repository policy");
+            HttpResponse::InternalServerError().finish()
+        }
     }
 }
 
@@ -473,24 +669,48 @@ async fn disconnect(
     state: Data<GitHubOAuthState>,
     connection_id: PathParam<String>,
 ) -> impl Responder {
-    if !state.enabled() { return HttpResponse::ServiceUnavailable().finish(); }
-    let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
+    if !state.enabled() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let owner = match current_user_id(&request, &auth, &identities) {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
     let store = state.connections.as_ref().unwrap();
-    let connection = match active_github_connection(store, owner, &connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
+    let connection = match active_github_connection(store, owner, &connection_id).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let token = match store.refresh_token(owner, connection.id).await {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::error!(%error, "could not decrypt GitHub user token");
+            return HttpResponse::InternalServerError().finish();
+        }
+    };
     if let Err(error) = revoke_user_token(state.oauth.as_ref().unwrap(), &token).await {
         tracing::warn!(%error, "GitHub user token revocation failed");
-        return HttpResponse::BadGateway().body("GitHub token revocation failed; connection remains active");
+        return HttpResponse::BadGateway()
+            .body("GitHub token revocation failed; connection remains active");
     }
     if let Err(error) = store.revoke_connection(owner, connection.id).await {
         tracing::error!(%error, "could not revoke GitHub connection locally");
         return HttpResponse::InternalServerError().finish();
     }
-    if let Err(error) = state.repositories.as_ref().unwrap().remove_connection(owner, connection.id).await {
+    if let Err(error) = state
+        .repositories
+        .as_ref()
+        .unwrap()
+        .remove_connection(owner, connection.id)
+        .await
+    {
         tracing::error!(%error, "could not remove GitHub repository policies");
         return HttpResponse::InternalServerError().finish();
     }
-    state.clients.remove_by_connection_installations(connection.id).await;
+    state
+        .clients
+        .remove_by_connection_installations(connection.id)
+        .await;
     tracing::info!(audit_event = "github_connection_revoked", user_id = %owner, connection_id = %connection.id, "GitHub connection revoked");
     HttpResponse::NoContent().finish()
 }
@@ -520,23 +740,44 @@ struct GitHubClientCache {
 }
 
 impl GitHubClientCache {
-    async fn get_or_create(&self, app: &GitHubAppConfig, installation_id: u64, connection_id: ExternalConnectionId) -> Result<GitHubClient, github_tool::GitHubError> {
+    async fn get_or_create(
+        &self,
+        app: &GitHubAppConfig,
+        installation_id: u64,
+        connection_id: ExternalConnectionId,
+    ) -> Result<GitHubClient, github_tool::GitHubError> {
         let mut clients = self.clients.lock().await;
         if let Some(cached) = clients.get(&installation_id) {
-            if cached.connection_id == connection_id && cached.expires_at > Utc::now() + ChronoDuration::seconds(60) {
+            if cached.connection_id == connection_id
+                && cached.expires_at > Utc::now() + ChronoDuration::seconds(60)
+            {
                 return Ok(cached.client.clone());
             }
         }
         let (client, token) = GitHubClient::for_installation(app, installation_id).await?;
         let expires_at = chrono::DateTime::parse_from_rfc3339(&token.expires_at)
-            .map_err(|error| github_tool::GitHubError::Configuration(format!("invalid GitHub token expiry: {error}")))?
+            .map_err(|error| {
+                github_tool::GitHubError::Configuration(format!(
+                    "invalid GitHub token expiry: {error}"
+                ))
+            })?
             .with_timezone(&Utc);
-        clients.insert(installation_id, CachedInstallationClient { client: client.clone(), expires_at, connection_id });
+        clients.insert(
+            installation_id,
+            CachedInstallationClient {
+                client: client.clone(),
+                expires_at,
+                connection_id,
+            },
+        );
         Ok(client)
     }
 
     async fn remove_by_connection_installations(&self, connection_id: ExternalConnectionId) {
-        self.clients.lock().await.retain(|_, value| value.connection_id != connection_id);
+        self.clients
+            .lock()
+            .await
+            .retain(|_, value| value.connection_id != connection_id);
     }
 }
 
@@ -549,24 +790,47 @@ struct GitHubServerAccessProvider {
 
 #[async_trait::async_trait]
 impl GitHubAccessProvider for GitHubServerAccessProvider {
-    async fn client_for_repository(&self, user_id: &str, repository: &str, write: bool) -> Result<GitHubClient, github_tool::GitHubError> {
-        let owner = UserId::from_str(user_id).map_err(|_| github_tool::GitHubError::Configuration("invalid EME user identity".into()))?;
-        let selected = self.repositories.find_by_full_name(owner, repository).await
+    async fn client_for_repository(
+        &self,
+        user_id: &str,
+        repository: &str,
+        write: bool,
+    ) -> Result<GitHubClient, github_tool::GitHubError> {
+        let owner = UserId::from_str(user_id).map_err(|_| {
+            github_tool::GitHubError::Configuration("invalid EME user identity".into())
+        })?;
+        let selected = self
+            .repositories
+            .find_by_full_name(owner, repository)
+            .await
             .map_err(|error| github_tool::GitHubError::Configuration(error.to_string()))?
             .into_iter()
             .filter(|entry| entry.read_enabled && (!write || entry.write_enabled))
             .collect::<Vec<_>>();
         if selected.len() != 1 {
             return Err(github_tool::GitHubError::Configuration(
-                if selected.is_empty() { "repository is not selected or the requested access is not granted".into() }
-                else { "repository is selected through multiple GitHub connections; remove the duplicate selection".into() }
+                if selected.is_empty() {
+                    "repository is not selected or the requested access is not granted".into()
+                } else {
+                    "repository is selected through multiple GitHub connections; remove the duplicate selection".into()
+                },
             ));
         }
         let selected = &selected[0];
-        let connection = self.connections.get_connection(owner, selected.connection_id).await
+        let connection = self
+            .connections
+            .get_connection(owner, selected.connection_id)
+            .await
             .map_err(|error| github_tool::GitHubError::Configuration(error.to_string()))?
-            .filter(|connection| connection.provider == "github" && connection.status == ExternalConnectionStatus::Active)
-            .ok_or_else(|| github_tool::GitHubError::Configuration("GitHub connection is inactive".into()))?;
-        self.clients.get_or_create(&self.app, selected.installation_id, connection.id).await
+            .filter(|connection| {
+                connection.provider == "github"
+                    && connection.status == ExternalConnectionStatus::Active
+            })
+            .ok_or_else(|| {
+                github_tool::GitHubError::Configuration("GitHub connection is inactive".into())
+            })?;
+        self.clients
+            .get_or_create(&self.app, selected.installation_id, connection.id)
+            .await
     }
 }
