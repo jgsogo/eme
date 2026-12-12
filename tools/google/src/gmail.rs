@@ -154,6 +154,34 @@ impl Tool for GmailModifyMessage {
     }
 }
 
+
+pub(crate) struct GmailSendMessage { runtime: Option<GoogleCalendarRuntimeConfig> }
+impl GmailSendMessage { pub(crate) fn new(runtime: Option<GoogleCalendarRuntimeConfig>) -> Self { Self { runtime } } }
+#[async_trait]
+impl Tool for GmailSendMessage {
+    async fn execute(&self, context: &ToolContext, args: Value) -> Result<String, ToolError> {
+        let runtime = self.runtime.as_ref().ok_or_else(|| ToolError::Configuration("Google OAuth is not configured.".into()))?;
+        let to = args.get("to").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["to must be a non-empty email address".into()] })?;
+        let subject = args.get("subject").and_then(Value::as_str).unwrap_or("");
+        let body = args.get("body").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["body must be non-empty".into()] })?;
+        if to.contains(['\\r', '\\n']) || subject.contains(['\\r', '\\n']) || to.len() > 320 || subject.len() > 998 || body.len() > 1_000_000 {
+            return Err(ToolError::InvalidArguments { tool_name: "google.send_email".into(), errors: vec!["Email address or subject contains invalid header characters, or the message exceeds size limits.".into()] });
+        }
+        let authorized = authorize(runtime, context, &args, true).await?;
+        if !authorized.connection.granted_scopes.iter().any(|scope| scope == "https://www.googleapis.com/auth/gmail.send") {
+            return Err(ToolError::Execution("The selected Google account has not granted Gmail send permission.".into()));
+        }
+        let token = access_token(runtime, &authorized).await?;
+        let raw_message = format!("To: {to}\\r\\nSubject: {subject}\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: 8bit\\r\\n\\r\\n{body}");
+        let raw = URL_SAFE_NO_PAD.encode(raw_message.as_bytes());
+        let result = gmail_request(&token, Method::POST, "messages/send", &[], Some(json!({"raw": raw}))).await?;
+        tracing::info!(audit_event="gmail_message_write", operation="send", user_id=context.user_id.as_deref().unwrap_or("unknown"), connection_id=%authorized.connection.id, "Gmail message sent");
+        Ok(json!({"message_id": result.get("id"), "thread_id": result.get("threadId"), "status": "sent"}).to_string())
+    }
+}
+
 fn string_array(args: &Value, name: &str) -> Result<Vec<String>, ToolError> {
     let Some(value) = args.get(name) else { return Ok(Vec::new()) };
     let Some(values) = value.as_array() else { return Err(ToolError::InvalidArguments { tool_name: "google.modify_email".into(), errors: vec![format!("{name} must be an array of strings")] }) };
