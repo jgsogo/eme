@@ -4,7 +4,7 @@ use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubIssueCreate {
     runtime: Option<GitHubRuntimeConfig>,
@@ -51,6 +51,7 @@ impl Tool for GitHubIssueCreate {
             )
             .await
             .map_err(execution)?;
+        audit::record(context, user_id, repository, "issue.create", true);
         Ok(json!({"repository":repository,"issue":issue}).to_string())
     }
 }
