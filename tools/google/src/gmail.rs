@@ -288,7 +288,7 @@ impl GmailPollingClient {
         if query.trim().is_empty() {
             return Ok(true);
         }
-        let message_id = message
+        let Some(message_id) = message
             .pointer("/payload/headers")
             .and_then(Value::as_array)
             .into_iter()
@@ -302,9 +302,11 @@ impl GmailPollingClient {
             .and_then(|header| header.get("value").and_then(Value::as_str))
             .map(|value| value.trim().trim_start_matches('<').trim_end_matches('>'))
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                "Gmail message has no Message-ID header; cannot evaluate filter safely".to_owned()
-            })?;
+        else {
+            // A malformed message without an RFC Message-ID cannot be matched
+            // against Gmail's rfc822msgid search operator; don't block the cursor.
+            return Ok(false);
+        };
         let search = format!("rfc822msgid:{message_id} ({query})");
         let result = gmail_request(
             &self.token,
