@@ -42,7 +42,9 @@
       account.replaceChildren();
       for(const c of usable){const option=document.createElement('option');option.value=c.id;option.textContent=(c.email||'Google account')+' · '+c.gmail_access;account.append(option);}
       if(!usable.length){account.add(new Option('Connect a Gmail account first',''));setStatus('No Gmail-enabled Google account is connected.',true);return;}
-      $('gmail-filter-agent').replaceChildren(...agents.map(a=>new Option(a.name+' — '+a.description,a.name)));
+      const emailAgents=agents.filter(a=>a.tools && a.tools.includes('google.email.get'));
+      $('gmail-filter-agent').replaceChildren(...emailAgents.map(a=>new Option(a.name+' — '+a.description,a.name)));
+      if(!emailAgents.length) throw new Error('No configured agent currently has the google.email.get tool enabled.');
       $('gmail-automation-settings').hidden=false;
       await loadFilters();
     } catch(e) { setStatus(e.message,true); }
