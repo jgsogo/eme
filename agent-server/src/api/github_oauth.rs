@@ -2,7 +2,7 @@
 
 mod github_o_auth_state;
 
-use std::{collections::HashMap, path::Path, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::Path, str::FromStr, sync::Arc};
 
 use actix_web::{
     HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put,
@@ -307,7 +307,7 @@ async fn oauth_callback(
         owner_id: owner,
         provider: "github".into(),
         provider_subject: identity.id.to_string(),
-        display_email: None,
+        display_email: Some(identity.login.clone()),
         refresh_token: token.access_token,
         granted_scopes: token.scope.split_whitespace().filter(|s| !s.is_empty()).map(str::to_owned).collect(),
     }).await {
@@ -318,10 +318,9 @@ async fn oauth_callback(
         }
     };
     tracing::info!(audit_event = "github_connection_authorized", user_id = %owner, connection_id = %connection.id, github_login = %identity.login, "GitHub account connected");
-    HttpResponse::Ok().content_type("text/html; charset=utf-8").body(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>GitHub connected</title></head><body><p>GitHub account @{} connected. This window can be closed.</p><script>if(window.opener){{window.opener.postMessage({{type:'eme-github-oauth',status:'success'}},window.location.origin);window.close();}}</script></body></html>",
-        identity.login
-    ))
+    HttpResponse::Ok().content_type("text/html; charset=utf-8").body(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>GitHub connected</title></head><body><p>GitHub account connected. This window can be closed.</p><script>if(window.opener){window.opener.postMessage({type:"eme-github-oauth",status:"success"},window.location.origin);window.close();}</script></body></html>"#
+    )
 }
 
 #[get("/connections")]
@@ -341,7 +340,7 @@ async fn list_connections(
         .filter(|connection| connection.provider == "github")
         .map(|connection| GitHubConnectionResponse {
             id: connection.id.to_string(),
-            login: format!("GitHub account {}", connection.provider_subject),
+            login: connection.display_email.clone().unwrap_or_else(|| format!("GitHub account {}", connection.provider_subject)),
             status: format!("{:?}", connection.status).to_lowercase(),
             installation_url: state.installation_url(),
         }).collect::<Vec<_>>())
