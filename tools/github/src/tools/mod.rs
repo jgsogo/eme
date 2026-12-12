@@ -4,10 +4,13 @@ mod issue_comment;
 mod issue_create;
 mod issue_get;
 mod issue_list;
+mod issue_update;
+mod pull_request_create;
 mod pull_request_diff;
 mod pull_request_files;
 mod pull_request_get;
 mod pull_request_list;
+mod pull_request_review;
 mod pull_request_reviews;
 mod repository_get;
 mod repository_get_file;
@@ -64,7 +67,19 @@ pub fn register_tools(
     )?;
     registry.register_from_file(
         data_dir.join("issue_comment.toml"),
-        issue_comment::GitHubIssueComment::new(runtime),
+        issue_comment::GitHubIssueComment::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("issue_update.toml"),
+        issue_update::GitHubIssueUpdate::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_create.toml"),
+        pull_request_create::GitHubPullRequestCreate::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_review.toml"),
+        pull_request_review::GitHubPullRequestReview::new(runtime),
     )?;
     Ok(())
 }

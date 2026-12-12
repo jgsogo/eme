@@ -907,6 +907,14 @@ impl GitHubAccessProvider for GitHubServerAccessProvider {
             .filter(|entry| entry.read_enabled && (!write || entry.write_enabled))
             .collect::<Vec<_>>();
         if selected.len() != 1 {
+            tracing::warn!(
+                audit_event = "github_agent_access_denied",
+                user_id,
+                repository,
+                write,
+                matches = selected.len(),
+                "GitHub repository access denied"
+            );
             return Err(github_tool::GitHubError::Configuration(
                 if selected.is_empty() {
                     "repository is not selected or the requested access is not granted".into()
@@ -931,5 +939,101 @@ impl GitHubAccessProvider for GitHubServerAccessProvider {
         self.clients
             .get_or_create(&self.app, selected.installation_id, connection.id)
             .await
+    }
+}
+
+#[cfg(test)]
+mod github_access_provider_tests {
+    use super::*;
+    use agent_storage::{ExternalConnectionStore, GitHubRepositoryAccess, NewExternalConnection};
+
+    #[tokio::test]
+    async fn repository_access_is_user_scoped_and_enforces_read_write_policy() {
+        let path =
+            std::env::temp_dir().join(format!("eme-github-access-{}.sqlite", Uuid::new_v4()));
+        let connections = SqliteExternalConnectionStore::open(&path, [7_u8; 32]).unwrap();
+        let repositories = SqliteGitHubRepositoryStore::open(&path).unwrap();
+        let owner = UserId::new();
+        let connection = connections
+            .create_connection(NewExternalConnection {
+                owner_id: owner,
+                provider: "github".into(),
+                provider_subject: "12345".into(),
+                display_email: Some("octocat".into()),
+                refresh_token: "encrypted-at-rest-by-store".into(),
+                granted_scopes: vec![],
+            })
+            .await
+            .unwrap();
+        repositories
+            .replace_selection(
+                owner,
+                connection.id,
+                77,
+                vec![GitHubRepositoryAccess {
+                    connection_id: connection.id,
+                    installation_id: 77,
+                    repository_id: 9001,
+                    repository_full_name: "octo/private-repo".into(),
+                    read_enabled: true,
+                    write_enabled: false,
+                }],
+            )
+            .await
+            .unwrap();
+
+        let provider = GitHubServerAccessProvider {
+            app: GitHubAppConfig::new("app-id", "invalid-until-used").unwrap(),
+            connections: Arc::new(connections.clone()),
+            repositories: Arc::new(repositories.clone()),
+            clients: Arc::new(GitHubClientCache::default()),
+        };
+
+        let owner_id = owner.to_string();
+        let write_result = provider
+            .client_for_repository(&owner_id, "octo/private-repo", true)
+            .await;
+        assert!(write_result.is_err());
+        assert!(
+            write_result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("not selected")
+        );
+
+        let other_user_id = UserId::new().to_string();
+        let other_user_result = provider
+            .client_for_repository(&other_user_id, "octo/private-repo", false)
+            .await;
+        assert!(other_user_result.is_err());
+        assert!(
+            other_user_result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("not selected")
+        );
+
+        connections
+            .revoke_connection(owner, connection.id)
+            .await
+            .unwrap();
+        let revoked_result = provider
+            .client_for_repository(&owner_id, "octo/private-repo", false)
+            .await;
+        assert!(revoked_result.is_err());
+        assert!(
+            revoked_result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("inactive")
+        );
+
+        drop(provider);
+        drop(repositories);
+        drop(connections);
+        let _ = std::fs::remove_file(path);
     }
 }

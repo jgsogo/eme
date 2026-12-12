@@ -1,5 +1,5 @@
 //! Fetch a bounded unified diff for a pull request.
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -45,6 +45,7 @@ impl Tool for GitHubPullRequestDiff {
             .await
             .map_err(execution)?;
         let bounded: String = diff.chars().take(50000).collect();
+        audit::record(context, user_id, repository, "pull_request.get_diff", false);
         Ok(json!({"repository":repository,"pull_request_number":number,"truncated":bounded.len()<diff.len(),"diff":bounded}).to_string())
     }
 }
