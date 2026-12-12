@@ -31,7 +31,7 @@ use agent_service::{
 };
 use agent_storage::{
     ConversationId, FileUserIdentityStore, SqliteArtifactStore, SqliteConversationStore,
-    UserIdentityStore,
+    SqliteExecutionStore, UserIdentityStore,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -360,6 +360,7 @@ async fn submit_run(
     auth: Option<Data<crate::auth::TelegramAuth>>,
     manager: Data<RunManager>,
     identities: Option<Data<Arc<FileUserIdentityStore>>>,
+    execution_store: Option<Data<Arc<SqliteExecutionStore>>>,
     request: Json<SubmitRunRequest>,
 ) -> impl Responder {
     if request.agent.trim().is_empty() {
@@ -369,7 +370,7 @@ async fn submit_run(
         return HttpResponse::BadRequest().body("input must not be empty");
     }
 
-    let context = auth
+    let identity = auth
         .as_ref()
         .and_then(|auth| auth.owner_for_request(&http_request))
         .and_then(|owner| owner.strip_prefix("telegram:").map(str::to_owned))
@@ -379,7 +380,9 @@ async fn submit_run(
                 .find_identity("telegram", &subject)
                 .ok()
                 .flatten()
-        })
+        });
+    let owner_user_id = identity.as_ref().map(|identity| identity.user_id);
+    let context = identity
         .map(|identity| ToolContext {
             user_id: Some(identity.user_id.to_string()),
             telegram_id: Some(identity.subject),
@@ -397,6 +400,17 @@ async fn submit_run(
         .await
     {
         Ok(run_id) => {
+            if let (Some(store), Some(user_id)) = (execution_store.as_ref(), owner_user_id) {
+                if let Err(error) = store
+                    .associate_run_owner(run_id.as_uuid(), &user_id.to_string())
+                    .await
+                {
+                    tracing::error!(%run_id, %error, "failed to persist run ownership");
+                    let _ = manager.cancel(run_id).await;
+                    return HttpResponse::InternalServerError()
+                        .body("could not persist run ownership");
+                }
+            }
             if let Some(auth) = auth.as_ref() {
                 if let Some(owner) = auth.owner_for_request(&http_request) {
                     auth.register_run(run_id.to_string(), &owner);
