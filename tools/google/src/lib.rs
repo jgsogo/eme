@@ -6,6 +6,7 @@
 mod artifacts;
 pub(crate) mod calendar;
 mod calendar_list;
+mod gmail;
 mod google_calendar_availability_tool;
 mod google_calendar_list_tool;
 mod google_calendar_write_tools;
@@ -52,6 +53,18 @@ pub fn register_tools(
     registry.register_from_file(
         data_dir.join("calendar_update_event.toml"),
         google_calendar_write_tools::GoogleCalendarUpdateEvent::new(runtime),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_search.toml"),
+        gmail::GmailSearch::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_get_message.toml"),
+        gmail::GmailGetMessage::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("gmail_modify_message.toml"),
+        gmail::GmailModifyMessage::new(runtime),
     )?;
 
     Ok(())
