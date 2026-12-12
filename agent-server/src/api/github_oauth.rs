@@ -18,7 +18,7 @@ use chrono::{Duration as ChronoDuration, Utc};
 use github_tool::{
     GitHubAccessProvider, GitHubAppConfig, GitHubClient, GitHubOAuthConfig, GitHubRuntimeConfig,
     GitHubUserClient, authorization_url, exchange_code, fetch_authenticated_user,
-    revoke_user_token,
+    revoke_user_token, refresh_user_token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -27,6 +27,15 @@ use uuid::Uuid;
 pub use github_o_auth_state::GitHubOAuthState;
 
 const AUTHORIZATION_TTL_MINUTES: i64 = 10;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredGitHubUserCredential {
+    access_token: String,
+    refresh_token: Option<String>,
+    access_token_expires_at: Option<i64>,
+    refresh_token_expires_at: Option<i64>,
+}
+
 
 impl GitHubOAuthState {
     pub fn from_env(data_dir: &Path) -> Result<Self, String> {
@@ -150,6 +159,67 @@ fn active_github_connection<'a>(
             .ok_or_else(|| HttpResponse::NotFound().finish())?;
         Ok(connection)
     }
+}
+
+
+/// Decrypt and refresh the GitHub user token used only for installation discovery.
+async fn user_access_token(
+    state: &GitHubOAuthState,
+    owner: UserId,
+    connection: &ExternalConnection,
+) -> Result<String, HttpResponse> {
+    let store = state.connections.as_ref().expect("enabled state has connection store");
+    let stored = store.refresh_token(owner, connection.id).await.map_err(|error| {
+        tracing::error!(%error, "could not decrypt GitHub user credential");
+        HttpResponse::InternalServerError().finish()
+    })?;
+    let mut credential = serde_json::from_str::<StoredGitHubUserCredential>(&stored)
+        .unwrap_or(StoredGitHubUserCredential {
+            access_token: stored,
+            refresh_token: None,
+            access_token_expires_at: None,
+            refresh_token_expires_at: None,
+        });
+    if credential.access_token_expires_at.is_some_and(|expiry| expiry <= Utc::now().timestamp() + 60) {
+        let Some(refresh_token) = credential.refresh_token.as_deref() else {
+            let _ = store.mark_connection_broken(owner, connection.id).await;
+            return Err(HttpResponse::BadGateway().body("GitHub user authorization expired; reconnect the account"));
+        };
+        if credential.refresh_token_expires_at.is_some_and(|expiry| expiry <= Utc::now().timestamp()) {
+            let _ = store.mark_connection_broken(owner, connection.id).await;
+            return Err(HttpResponse::BadGateway().body("GitHub refresh token expired; reconnect the account"));
+        }
+        let refreshed = match refresh_user_token(state.oauth.as_ref().expect("enabled state has OAuth config"), refresh_token).await {
+            Ok(token) => token,
+            Err(error) => {
+                tracing::warn!(%error, "GitHub user token refresh failed");
+                let _ = store.mark_connection_broken(owner, connection.id).await;
+                return Err(HttpResponse::BadGateway().body("GitHub authorization expired; reconnect the account"));
+            }
+        };
+        credential.access_token = refreshed.access_token;
+        if refreshed.refresh_token.is_some() {
+            credential.refresh_token = refreshed.refresh_token;
+        }
+        credential.access_token_expires_at = refreshed.expires_in.map(|seconds| Utc::now().timestamp() + seconds as i64);
+        if let Some(seconds) = refreshed.refresh_token_expires_in {
+            credential.refresh_token_expires_at = Some(Utc::now().timestamp() + seconds as i64);
+        }
+        let scopes = if refreshed.scope.trim().is_empty() {
+            connection.granted_scopes.clone()
+        } else {
+            refreshed.scope.split_whitespace().filter(|scope| !scope.is_empty()).map(str::to_owned).collect()
+        };
+        let encoded = serde_json::to_string(&credential).map_err(|error| {
+            tracing::error!(%error, "could not serialize refreshed GitHub credential");
+            HttpResponse::InternalServerError().finish()
+        })?;
+        store.update_credentials(owner, connection.id, Some(encoded), scopes).await.map_err(|error| {
+            tracing::error!(%error, "could not persist refreshed GitHub credential");
+            HttpResponse::InternalServerError().finish()
+        })?;
+    }
+    Ok(credential.access_token)
 }
 
 #[derive(Serialize)]
@@ -308,7 +378,12 @@ async fn oauth_callback(
         provider: "github".into(),
         provider_subject: identity.id.to_string(),
         display_email: Some(identity.login.clone()),
-        refresh_token: token.access_token,
+        refresh_token: serde_json::to_string(&StoredGitHubUserCredential {
+            access_token: token.access_token.clone(),
+            refresh_token: token.refresh_token.clone(),
+            access_token_expires_at: token.expires_in.map(|seconds| Utc::now().timestamp() + seconds as i64),
+            refresh_token_expires_at: token.refresh_token_expires_in.map(|seconds| Utc::now().timestamp() + seconds as i64),
+        }).expect("GitHub credential serialization is infallible"),
         granted_scopes: token.scope.split_whitespace().filter(|s| !s.is_empty()).map(str::to_owned).collect(),
     }).await {
         Ok(connection) => connection,
@@ -358,7 +433,7 @@ async fn list_installations(
     let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
     let store = state.connections.as_ref().unwrap();
     let connection = match active_github_connection(store, owner, &query.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
+    let token = match user_access_token(&state, owner, &connection).await { Ok(v) => v, Err(response) => return response };
     let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
     match client.installations().await {
         Ok(installations) => HttpResponse::Ok().json(installations.into_iter().map(|installation| GitHubInstallationResponse {
@@ -383,7 +458,7 @@ async fn list_installation_repositories(
     let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
     let store = state.connections.as_ref().unwrap();
     let connection = match active_github_connection(store, owner, &connection.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
+    let token = match user_access_token(&state, owner, &connection).await { Ok(v) => v, Err(response) => return response };
     let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
     let installations = match client.installations().await { Ok(v) => v, Err(error) => { tracing::warn!(%error, "GitHub installation discovery failed"); return HttpResponse::BadGateway().finish(); } };
     if !installations.iter().any(|installation| installation.id == *installation_id) {
@@ -430,7 +505,7 @@ async fn save_repositories(
     }
     let store = state.connections.as_ref().unwrap();
     let connection = match active_github_connection(store, owner, &body.connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
+    let token = match user_access_token(&state, owner, &connection).await { Ok(v) => v, Err(response) => return response };
     let client = match GitHubUserClient::new(token) { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not create GitHub user client"); return HttpResponse::BadGateway().finish(); } };
     let installations = match client.installations().await { Ok(v) => v, Err(error) => { tracing::warn!(%error, "GitHub installation discovery failed"); return HttpResponse::BadGateway().finish(); } };
     if !installations.iter().any(|installation| installation.id == body.installation_id) {
@@ -477,7 +552,7 @@ async fn disconnect(
     let owner = match current_user_id(&request, &auth, &identities) { Ok(id) => id, Err(response) => return response };
     let store = state.connections.as_ref().unwrap();
     let connection = match active_github_connection(store, owner, &connection_id).await { Ok(v) => v, Err(response) => return response };
-    let token = match store.refresh_token(owner, connection.id).await { Ok(v) => v, Err(error) => { tracing::error!(%error, "could not decrypt GitHub user token"); return HttpResponse::InternalServerError().finish(); } };
+    let token = match user_access_token(&state, owner, &connection).await { Ok(v) => v, Err(response) => return response };
     if let Err(error) = revoke_user_token(state.oauth.as_ref().unwrap(), &token).await {
         tracing::warn!(%error, "GitHub user token revocation failed");
         return HttpResponse::BadGateway().body("GitHub token revocation failed; connection remains active");
