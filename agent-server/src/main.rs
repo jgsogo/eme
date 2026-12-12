@@ -374,6 +374,7 @@ async fn main() -> Result<()> {
         Arc::clone(&artifact_store),
         manager.clone(),
         Arc::clone(&identity_store),
+        Arc::clone(&execution_store),
         Arc::clone(&telegram_auth),
     );
     let mut telegram_tasks = tokio::task::JoinSet::new();
