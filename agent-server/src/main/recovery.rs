@@ -269,10 +269,11 @@ mod tests {
     use agent_storage::{
         ConversationMessageStore, FamilyInvitationStore, FamilyStore,
         InMemoryFamilyInvitationStore, InMemoryFamilyStore, SqliteConversationStore, StoredMessage,
-        StoredRun,
+        StoredRun, UserIdentityStore,
     };
     use async_trait::async_trait;
     use std::{sync::Arc, time::Duration};
+    use tasks_tool::{NewTask, TaskRegistry};
     use uuid::Uuid;
 
     struct CompletingExecutor;
@@ -406,4 +407,124 @@ mod tests {
         drop(conversations);
         let _ = std::fs::remove_dir_all(directory);
     }
+    struct NonTelegramCompletingExecutor;
+
+    #[async_trait]
+    impl RunExecutor for NonTelegramCompletingExecutor {
+        async fn execute(
+            &self,
+            _run_id: RunId,
+            _agent: String,
+            _input: String,
+            _history: Vec<Message>,
+            context: ToolContext,
+            _cancellation: CancellationToken,
+        ) -> Result<ExecutionReport, String> {
+            assert!(context.user_id.is_some());
+            assert!(context.telegram_id.is_none());
+            Ok(ExecutionReport {
+                outcome: ExecutionOutcome::Completed(Some("task recovered".into())),
+                runtime_events: Vec::new(),
+                messages: None,
+                artifacts: Vec::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_recovery_requeues_a_scheduled_run_owned_by_a_non_telegram_user() {
+        let directory = std::env::temp_dir()
+            .join(format!("eme-task-run-recovery-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let database = directory.join("platform.sqlite");
+        let conversations = SqliteConversationStore::open(&database).unwrap();
+        let identities = FileUserIdentityStore::open(directory.join("users.json")).unwrap();
+        let user = identities.create_user("Task owner", None).unwrap();
+        let tasks = TaskRegistry::load(directory.join("tasks")).unwrap();
+        tasks.validate_agents(vec!["assistant".to_owned()]).unwrap();
+        let task = tasks
+            .add(
+                &user.id.to_string(),
+                NewTask {
+                    name: "daily".into(),
+                    description: "A non-Telegram scheduled task".into(),
+                    agent: "assistant".into(),
+                    prompt: "prepare the daily report".into(),
+                    schedule: Some("0 0 0 * * *".into()),
+                    at: None,
+                    timezone: Some("UTC".into()),
+                    family_id: None,
+                },
+            )
+            .unwrap();
+
+        let execution_store = Arc::new(SqliteExecutionStore::open(&database).unwrap());
+        let run_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+        execution_store
+            .insert_run(StoredRun {
+                id: run_id,
+                conversation_id: None,
+                agent: "assistant".into(),
+                input: "prepare the daily report".into(),
+                status: StoredRunStatus::Queued,
+                created_at: now,
+                started_at: None,
+                finished_at: None,
+                response: None,
+                error: None,
+            })
+            .await
+            .unwrap();
+        execution_store
+            .associate_task_run(task.id, run_id)
+            .await
+            .unwrap();
+
+        let family_store: Arc<dyn FamilyStore> = Arc::new(InMemoryFamilyStore::default());
+        let invitation_store: Arc<dyn FamilyInvitationStore> = Arc::new(
+            InMemoryFamilyInvitationStore::new(Arc::clone(&family_store)),
+        );
+        let families = FamilyService::new(family_store, invitation_store);
+        let manager = RunManager::new(Arc::new(NonTelegramCompletingExecutor), 1, 4)
+            .unwrap()
+            .with_storage(execution_store.clone());
+
+        recover_interrupted_runs(
+            &manager,
+            &execution_store,
+            &conversations,
+            &identities,
+            &families,
+            &tasks,
+        )
+        .await
+        .unwrap();
+
+        let id = RunId::from_uuid(run_id);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if manager
+                    .get(id)
+                    .await
+                    .is_some_and(|run| run.status == RunStatus::Completed)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("scheduled run should complete after startup recovery");
+        assert_eq!(
+            manager.get(id).await.unwrap().response.as_deref(),
+            Some("task recovered")
+        );
+
+        drop(manager);
+        drop(execution_store);
+        drop(conversations);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
 }
