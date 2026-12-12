@@ -22,7 +22,10 @@ use url::Url;
 pub use calendar_scope::CalendarScope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GmailScope { ReadOnly, ReadWrite }
+pub enum GmailScope {
+    ReadOnly,
+    ReadWrite,
+}
 pub use google_oauth_config::GoogleOAuthConfig;
 pub use google_oauth_error::GoogleOAuthError;
 pub use google_token_set::GoogleTokenSet;
@@ -94,7 +97,9 @@ pub fn authorization_request(
         .add_scope(Scope::new("email".to_owned()))
         .set_pkce_challenge(challenge);
     request = match scope {
-        CalendarScope::ReadOnly => request.add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned())),
+        CalendarScope::ReadOnly => {
+            request.add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned()))
+        }
         CalendarScope::ReadWrite => request.add_scope(Scope::new(CALENDAR_EVENTS.to_owned())),
     };
     let (url, state) = request.url();
@@ -104,7 +109,6 @@ pub fn authorization_request(
         pkce_verifier: verifier.secret().clone(),
     })
 }
-
 
 /// Build an incremental Gmail authorization request using the shared Google OAuth client.
 pub fn gmail_authorization_request(
@@ -264,7 +268,11 @@ mod tests {
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS_READONLY));
         assert!(!scopes.contains(GMAIL_READONLY));
-        assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS));
+        assert!(
+            !scopes
+                .split_whitespace()
+                .any(|scope| scope == CALENDAR_EVENTS)
+        );
         assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_MODIFY));
     }
 
@@ -281,7 +289,8 @@ mod tests {
 
     #[test]
     fn gmail_read_only_authorization_requests_only_read_scope() {
-        let scopes = query_parameter(&gmail_authorization_url(GmailScope::ReadOnly), "scope").unwrap();
+        let scopes =
+            query_parameter(&gmail_authorization_url(GmailScope::ReadOnly), "scope").unwrap();
         assert!(scopes.contains(GMAIL_READONLY));
         assert!(!scopes.contains(GMAIL_MODIFY));
         assert!(!scopes.contains(GMAIL_SEND));
@@ -289,7 +298,8 @@ mod tests {
 
     #[test]
     fn gmail_read_write_authorization_requests_modify_and_send_scopes() {
-        let scopes = query_parameter(&gmail_authorization_url(GmailScope::ReadWrite), "scope").unwrap();
+        let scopes =
+            query_parameter(&gmail_authorization_url(GmailScope::ReadWrite), "scope").unwrap();
         assert!(scopes.contains(GMAIL_MODIFY));
         assert!(scopes.contains(GMAIL_SEND));
         assert!(!scopes.contains(GMAIL_READONLY));
@@ -304,7 +314,15 @@ mod tests {
         assert!(scopes.contains(CALENDAR_EVENTS));
         assert!(!scopes.contains(GMAIL_MODIFY));
         assert!(!scopes.contains(GMAIL_SEND));
-        assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS_READONLY));
-        assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_READONLY));
+        assert!(
+            !scopes
+                .split_whitespace()
+                .any(|scope| scope == CALENDAR_EVENTS_READONLY)
+        );
+        assert!(
+            !scopes
+                .split_whitespace()
+                .any(|scope| scope == GMAIL_READONLY)
+        );
     }
 }
