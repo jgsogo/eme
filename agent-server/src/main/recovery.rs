@@ -51,7 +51,15 @@ pub(super) async fn recover_interrupted_runs(
         let run_id = RunId::from_uuid(run.id);
         let context = match rebuild_context(&run, conversations, identities, families).await {
             Ok(Some(context)) => Some(context),
-            Ok(None) => match rebuild_task_context(run_id, manager, tasks, identities, families).await {
+            Ok(None) => match rebuild_task_context(
+                run_id,
+                manager,
+                tasks,
+                identities,
+                families,
+            )
+            .await
+            {
                 Ok(Some(context)) => Some(context),
                 Ok(None) => match rebuild_api_run_context(run.id, &run_owners, identities) {
                     Ok(context) => context,
@@ -268,7 +276,9 @@ async fn rebuild_task_context(
             let mut context = families
                 .context_for_member(user_id, family_id)
                 .await
-                .map_err(|error| format!("selected task family is no longer authorized: {error}"))?;
+                .map_err(|error| {
+                    format!("selected task family is no longer authorized: {error}")
+                })?;
             enrich_family_context(&mut context, identities)?;
             Some(context)
         }
@@ -453,6 +463,7 @@ mod tests {
         drop(conversations);
         let _ = std::fs::remove_dir_all(directory);
     }
+
     struct NonTelegramCompletingExecutor;
 
     #[async_trait]
@@ -651,5 +662,4 @@ mod tests {
         drop(conversations);
         let _ = std::fs::remove_dir_all(directory);
     }
-
 }
