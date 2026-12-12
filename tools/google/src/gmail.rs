@@ -59,7 +59,7 @@ async fn authorize(
         })
         .collect();
     let connection = match eligible.as_slice() {
-        [one] => one.clone(),
+        [one] => (*one).clone(),
         [] => {
             return Err(ToolError::Execution(if requested_id.is_some() {
                 "The selected Google account is not connected or has not granted the required Gmail permission.".into()
@@ -446,6 +446,7 @@ fn selected_headers(message: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine as _;
 
     #[test]
     fn decodes_plain_text_from_nested_mime_parts() {
