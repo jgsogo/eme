@@ -69,7 +69,11 @@ fn valid_repository(value: &str) -> bool {
     let mut parts = value.split('/');
     matches!(
         (parts.next(), parts.next(), parts.next()),
-        (Some(owner), Some(repo), None) if !owner.is_empty() && !repo.is_empty()
+        (Some(owner), Some(repo), None)
+            if !owner.is_empty()
+                && !repo.is_empty()
+                && owner.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && repo.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
     )
 }
 
