@@ -1,8 +1,15 @@
 //! Agent-facing GitHub repository, issue, and pull-request tools.
 
 mod issue_create;
+mod issue_get;
+mod issue_comment;
 mod issue_list;
 mod pull_request_list;
+mod pull_request_get;
+mod pull_request_diff;
+mod pull_request_files;
+mod pull_request_reviews;
+mod repository_get;
 mod repository_get_file;
 
 use agent_config::ConfigError;
@@ -29,7 +36,35 @@ pub fn register_tools(
     )?;
     registry.register_from_file(
         data_dir.join("issue_create.toml"),
-        issue_create::GitHubIssueCreate::new(runtime),
+        issue_create::GitHubIssueCreate::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("repository_get.toml"),
+        repository_get::GitHubRepositoryGet::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("issue_get.toml"),
+        issue_get::GitHubIssueGet::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_get.toml"),
+        pull_request_get::GitHubPullRequestGet::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_diff.toml"),
+        pull_request_diff::GitHubPullRequestDiff::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_files.toml"),
+        pull_request_files::GitHubPullRequestFiles::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("pull_request_reviews.toml"),
+        pull_request_reviews::GitHubPullRequestReviews::new(runtime.clone()),
+    )?;
+    registry.register_from_file(
+        data_dir.join("issue_comment.toml"),
+        issue_comment::GitHubIssueComment::new(runtime),
     )?;
     Ok(())
 }
