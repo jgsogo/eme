@@ -1,0 +1,23 @@
+name = "github.pull_request.create"
+description = "Create a pull request in a selected repository. Requires explicit EME write permission. Draft pull requests are created by default."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "title", "head", "base"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.title]
+type = "string"
+minLength = 1
+maxLength = 256
+[parameters.properties.head]
+type = "string"
+description = "Source branch name."
+[parameters.properties.base]
+type = "string"
+description = "Target branch name."
+[parameters.properties.body]
+type = "string"
+[parameters.properties.draft]
+type = "boolean"
