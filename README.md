@@ -8,7 +8,7 @@ A Rust-based platform for building and running AI agents, with a focus on reliab
 
 The goal is to build more than an application that calls an LLM: a foundation for agents that can interact with external systems through controlled capabilities, execute multi-step workflows, and eventually recover from failures and resume work.
 
-**Status:** The core runtime, bounded run orchestration, SQLite-backed execution history, checkpoints, HTTP API (including SSE event streaming), scheduled tasks, authenticated web console, and several domain integrations are implemented. Safe checkpoint-based resume is available explicitly, but interrupted runs are not automatically recovered at startup. Tool-side-effect idempotency, human approvals, stronger isolation and policy composition, standardized telemetry export, and broader operational hardening remain areas of work.
+**Status:** The core runtime, bounded run orchestration, SQLite-backed execution history, checkpoints, HTTP API (including SSE event streaming), scheduled tasks, authenticated web console, and several domain integrations are implemented. Safe checkpoint-based recovery runs automatically at startup for interrupted conversation runs whose trusted identity and current family permissions can be reconstructed. Runs with ambiguous tool side effects or unavailable trusted context are left for intervention. Tool-side-effect idempotency, human approvals, stronger isolation and policy composition, standardized telemetry export, and broader operational hardening remain areas of work.
 
 ## Goals
 
@@ -19,7 +19,7 @@ The project explores the engineering foundations required to run useful and trus
 - **Deterministic security:** Keep authorization and execution decisions outside the model. The model can request an action, but the runtime decides whether it is allowed.
 - **Tool execution:** Expose external capabilities through typed tool definitions and JSON Schema validation.
 - **Observability:** Record execution events to understand what an agent did, when it did it, and why.
-- **Durability:** Persist run history, messages, events, usage and versioned checkpoints; provide explicit safe resume. Automatic startup recovery and safe reconciliation of external side effects remain future work.
+- **Durability:** Persist run history, messages, events, usage and versioned checkpoints; automatically resume eligible interrupted runs from validated checkpoints. Exactly-once reconciliation of external side effects remains future work.
 
 ## Architecture
 
@@ -119,7 +119,7 @@ These crates provide the running service architecture. The capabilities below de
 
 #### `agent-service`
 
-The orchestration layer manages independent agent runs through a bounded queue and worker pool. It provides submission, lifecycle tracking, cancellation, execution supervision, event routing, durable run history through `ExecutionStore`, and explicit checkpoint-based resume. It does not automatically scan and resume interrupted runs on server startup.
+The orchestration layer manages independent agent runs through a bounded queue and worker pool. It provides submission, lifecycle tracking, cancellation, execution supervision, event routing, durable run history through `ExecutionStore`, and explicit checkpoint-based resume. The server invokes its recovery coordinator before starting the task scheduler or accepting requests; the coordinator reconstructs trusted context and requeues eligible interrupted runs.
 
 #### `agent-storage`
 

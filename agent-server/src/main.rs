@@ -13,6 +13,8 @@ mod console;
 mod console_event_sink;
 #[path = "main/media_integration.rs"]
 mod media_integration;
+#[path = "main/recovery.rs"]
+mod recovery;
 mod telegram;
 
 use std::{sync::Arc, time::Duration};
@@ -266,6 +268,15 @@ async fn main() -> Result<()> {
     let manager = RunManager::new(executor, args.max_concurrent_runs, args.max_queued_runs)
         .context("configuring run manager")?
         .with_storage(execution_store.clone());
+    recovery::recover_interrupted_runs(
+        &manager,
+        &execution_store,
+        &conversation_store,
+        &identity_store,
+        &family_service,
+    )
+    .await
+    .context("recovering interrupted agent runs")?;
     let task_scheduler = TaskScheduler::start(
         task_registry.clone(),
         manager.clone(),
