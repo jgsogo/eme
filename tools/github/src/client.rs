@@ -22,7 +22,9 @@ impl GitHubClient {
         installation_id: u64,
     ) -> Result<(Self, InstallationAccessToken), GitHubError> {
         if installation_id == 0 {
-            return Err(GitHubError::Configuration("installation ID must be positive".into()));
+            return Err(GitHubError::Configuration(
+                "installation ID must be positive".into(),
+            ));
         }
         let http = Client::builder()
             .user_agent("EME-AI-Platform")
@@ -30,14 +32,19 @@ impl GitHubClient {
             .build()?;
         let jwt = app.app_jwt()?;
         let response = http
-            .post(format!("{API_ROOT}/app/installations/{installation_id}/access_tokens"))
+            .post(format!(
+                "{API_ROOT}/app/installations/{installation_id}/access_tokens"
+            ))
             .bearer_auth(jwt)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .send()
             .await?;
         let token = decode_response::<InstallationAccessToken>(response).await?;
-        let client = Self { http, installation_token: token.token.clone() };
+        let client = Self {
+            http,
+            installation_token: token.token.clone(),
+        };
         Ok((client, token))
     }
 
@@ -49,9 +56,12 @@ impl GitHubClient {
         body: Option<Value>,
     ) -> Result<T, GitHubError> {
         if !path.starts_with('/') || path.starts_with("//") || path.contains("..") {
-            return Err(GitHubError::Configuration("GitHub API path must be an absolute API path".into()));
+            return Err(GitHubError::Configuration(
+                "GitHub API path must be an absolute API path".into(),
+            ));
         }
-        let mut request = self.http
+        let mut request = self
+            .http
             .request(method, format!("{API_ROOT}{path}"))
             .bearer_auth(&self.installation_token)
             .header("Accept", "application/vnd.github+json")
@@ -66,7 +76,11 @@ impl GitHubClient {
         self.request(Method::GET, path, None).await
     }
 
-    pub async fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T, GitHubError> {
+    pub async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<T, GitHubError> {
         self.request(Method::POST, path, Some(body)).await
     }
 }
@@ -76,7 +90,10 @@ async fn decode_response<T: DeserializeOwned>(response: Response) -> Result<T, G
     let bytes = response.bytes().await?;
     if !status.is_success() {
         let message = String::from_utf8_lossy(&bytes);
-        return Err(GitHubError::Api { status: status.as_u16(), message: message.chars().take(512).collect() });
+        return Err(GitHubError::Api {
+            status: status.as_u16(),
+            message: message.chars().take(512).collect(),
+        });
     }
     Ok(serde_json::from_slice(&bytes)?)
 }
