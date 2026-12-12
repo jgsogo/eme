@@ -41,19 +41,20 @@ use console::{
     agents_page, agents_script, books_libraries_page, books_page, books_script,
     console_auth_script, console_root, console_script, console_stylesheet, conversations_page,
     desktop_header_script, desktop_monthly_planner_script, desktop_monthly_school_menus_script,
-    families_page, favicon, gmail_automations_page, gmail_automations_script, integrations_page, invitation_page, libraries_script,
-    list_configured_providers, list_registered_tools, login_page, login_script,
-    meals_family_script, meals_page, mobile_admin_agents_page, mobile_admin_providers_page,
-    mobile_admin_stylesheet, mobile_admin_tools_page, mobile_admin_usage_page,
-    mobile_base_stylesheet, mobile_books_libraries_page, mobile_books_page,
-    mobile_conversations_page, mobile_families_page, mobile_integrations_page,
-    mobile_meal_planner_page, mobile_meals_page, mobile_notes_page, mobile_profile_page, mobile_gmail_automations_page,
-    mobile_root, mobile_school_menus_page, mobile_script, mobile_shopping_list_page,
-    mobile_stylesheet, mobile_tasks_page, notes_page, profile_page, providers_page,
-    providers_script, providers_stylesheet, recipes_page, recipes_script, school_menus_page,
-    school_menus_script, shopping_list_page, shopping_list_script, tasks_page,
-    test_configured_providers, tools_page, tools_script, update_model_catalog_override, usage_page,
-    usage_script, usage_stylesheet, weekly_planner_page, weekly_planner_script,
+    families_page, favicon, gmail_automations_page, gmail_automations_script, integrations_page,
+    invitation_page, libraries_script, list_configured_providers, list_registered_tools,
+    login_page, login_script, meals_family_script, meals_page, mobile_admin_agents_page,
+    mobile_admin_providers_page, mobile_admin_stylesheet, mobile_admin_tools_page,
+    mobile_admin_usage_page, mobile_base_stylesheet, mobile_books_libraries_page,
+    mobile_books_page, mobile_conversations_page, mobile_families_page,
+    mobile_gmail_automations_page, mobile_integrations_page, mobile_meal_planner_page,
+    mobile_meals_page, mobile_notes_page, mobile_profile_page, mobile_root,
+    mobile_school_menus_page, mobile_script, mobile_shopping_list_page, mobile_stylesheet,
+    mobile_tasks_page, notes_page, profile_page, providers_page, providers_script,
+    providers_stylesheet, recipes_page, recipes_script, school_menus_page, school_menus_script,
+    shopping_list_page, shopping_list_script, tasks_page, test_configured_providers, tools_page,
+    tools_script, update_model_catalog_override, usage_page, usage_script, usage_stylesheet,
+    weekly_planner_page, weekly_planner_script,
 };
 use media_integration::MediaIntegration;
 
@@ -363,9 +364,10 @@ async fn main() -> Result<()> {
         Arc::clone(&family_service),
     );
     info!("task scheduler started");
-    let gmail_automation_store = agent_server::GmailAutomationStore::open(
-        args.data_dir.join("gmail_automations.sqlite"),
-    ).map_err(anyhow::Error::msg).context("opening Gmail automation storage")?;
+    let gmail_automation_store =
+        agent_server::GmailAutomationStore::open(args.data_dir.join("gmail_automations.sqlite"))
+            .map_err(anyhow::Error::msg)
+            .context("opening Gmail automation storage")?;
     let gmail_automation_worker = agent_server::start_gmail_automation_poller(
         gmail_automation_store.clone(),
         google_runtime.clone(),
