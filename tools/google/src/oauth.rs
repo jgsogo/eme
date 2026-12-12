@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn authorization_requests_incrementally_request_google_service_scopes() {
+    fn authorization_requests_do_not_inherit_previously_granted_scopes() {
         let url = authorization_url(CalendarScope::ReadOnly);
 
         assert_eq!(query_parameter(&url, "prompt").as_deref(), Some("consent"));
