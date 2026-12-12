@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use agent_service::GoogleCalendarAccessService;
-use agent_storage::ExternalConnectionId;
+use agent_storage::{ExternalConnectionId, SqliteExternalConnectionStore};
 
 use crate::{GoogleOAuthConfig, GoogleOAuthError, GoogleOAuthTokenManager};
 
@@ -15,6 +15,7 @@ use crate::{GoogleOAuthConfig, GoogleOAuthError, GoogleOAuthTokenManager};
 pub struct GoogleCalendarRuntimeConfig {
     pub(crate) oauth: GoogleOAuthConfig,
     pub(crate) access: Arc<GoogleCalendarAccessService>,
+    pub(crate) connections: Arc<SqliteExternalConnectionStore>,
     token_manager: Arc<GoogleOAuthTokenManager>,
 }
 
@@ -22,11 +23,13 @@ impl GoogleCalendarRuntimeConfig {
     pub fn new(
         oauth: GoogleOAuthConfig,
         access: Arc<GoogleCalendarAccessService>,
+        connections: Arc<SqliteExternalConnectionStore>,
         token_manager: Arc<GoogleOAuthTokenManager>,
     ) -> Self {
         Self {
             oauth,
             access,
+            connections,
             token_manager,
         }
     }
