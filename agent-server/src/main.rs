@@ -382,11 +382,12 @@ async fn main() -> Result<()> {
     let bind_address = (args.host, args.port);
     info!(address = %format!("http://{}:{}", bind_address.0, bind_address.1), "HTTP server listening");
 
+    let manager_for_server = manager.clone();
     let server = HttpServer::new(move || {
         let mut app = App::new()
             .wrap(middleware::Logger::default())
             .wrap(middleware::from_fn(require_telegram_session))
-            .app_data(web::Data::new(manager.clone()))
+            .app_data(web::Data::new(manager_for_server.clone()))
             .app_data(web::Data::new(agents.clone()))
             .app_data(web::Data::new(tools_catalog.clone()))
             .app_data(web::Data::new(providers_catalog.clone()))
