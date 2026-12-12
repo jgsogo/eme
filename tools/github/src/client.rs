@@ -55,9 +55,11 @@ impl GitHubClient {
         path: &str,
         body: Option<Value>,
     ) -> Result<T, GitHubError> {
-        if !path.starts_with('/') || path.starts_with("//") || path.contains("..") {
+        if !path.starts_with('/') || path.starts_with("//") || path.contains('#') || path.contains('\\\\')
+            || path.split('?').next().unwrap_or(path).split('/').any(|part| part == "." || part == "..")
+        {
             return Err(GitHubError::Configuration(
-                "GitHub API path must be an absolute API path".into(),
+                "GitHub API path must be a safe absolute API path".into(),
             ));
         }
         let mut request = self
