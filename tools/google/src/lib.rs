@@ -17,8 +17,8 @@ mod token_manager;
 pub use calendar_list::{GoogleCalendarSummary, list_calendars, list_calendars_with_access_token};
 pub use oauth::{
     CalendarScope, GmailScope, GoogleOAuthConfig, GoogleOAuthError, GoogleTokenSet, GoogleUserInfo,
-    PendingAuthorization, authorization_request, gmail_authorization_request, exchange_code, fetch_user_info,
-    refresh_access_token, revoke_token,
+    PendingAuthorization, authorization_request, exchange_code, fetch_user_info,
+    gmail_authorization_request, refresh_access_token, revoke_token,
 };
 pub use runtime::GoogleCalendarRuntimeConfig;
 pub use token_manager::GoogleOAuthTokenManager;
