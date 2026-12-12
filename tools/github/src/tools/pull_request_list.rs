@@ -4,7 +4,7 @@ use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubPullRequestList {
     runtime: Option<GitHubRuntimeConfig>,
@@ -57,6 +57,7 @@ impl Tool for GitHubPullRequestList {
             ))
             .await
             .map_err(execution)?;
+        audit::record(context, user_id, repository, "pull_request.list", false);
         Ok(json!({"repository":repository,"pull_requests":prs}).to_string())
     }
 }
