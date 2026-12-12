@@ -20,7 +20,7 @@ The service does not implement the agent conversation loop or tool execution; th
 
 ### Persistence and recovery
 
-The server composes `RunManager` with `SqliteExecutionStore` and scans persisted queued/running runs before starting the task scheduler or accepting requests. For each candidate, it reconstructs `ToolContext` from the owning conversation, current Telegram identity, current user profile and current family memberships, then delegates validation and requeueing to `RunManager::resume`. The run/conversation identity and checkpoint/transcript consistency are validated before execution.
+The server composes `RunManager` with `SqliteExecutionStore` and scans persisted queued/running runs before starting the task scheduler or accepting requests. It reconstructs `ToolContext` from one of three durable ownership sources: a live conversation owner, a task/run association plus the current task definition, or the authenticated EME user ID recorded for a direct API run. All three ownership paths use the same `agent-service::rebuild_tool_context` resolver for current user profiles, linked Telegram identities and family membership; `resolve_user_owner` also centralizes stable-user and legacy Telegram-owner resolution. Only the durable ownership lookup differs by source. Checkpoint context is never trusted. `RunManager::resume` then validates run identity and checkpoint/transcript consistency before execution.
 
 Resume is deliberately conservative:
 
@@ -29,7 +29,7 @@ Resume is deliberately conservative:
 - A persisted `tool_execution_started` event after the latest checkpoint—or any tool-start event when no checkpoint exists—also requires intervention: the external side effect may have happened without a durable result/checkpoint.
 - A queued run without a checkpoint can be resumed only when its persisted input/transcript is consistent and no tool execution has started.
 
-Automatic startup recovery is implemented for runs whose trusted context can be rebuilt from a live Telegram-owned conversation. Runs without a durable conversation, with unavailable identity/profile data, or with a selected family the user is no longer authorized to access are skipped. A full queue also leaves remaining candidates for a later startup. This is conservative at-least-once orchestration, not exactly-once execution: tool starts after the latest checkpoint are never replayed automatically.
+Automatic startup recovery supports Telegram-owned conversation runs, scheduled-task runs with a still-present task definition, and direct API runs submitted after durable principal ownership was introduced. Conversation-less task runs use the task's current owner and family selection; direct API runs restore the minimal user/Telegram context originally supplied by that endpoint. Runs with missing or ambiguous ownership, deleted task definitions, unavailable user profiles, or no-longer-authorized family selections are skipped. Legacy direct API runs without a persisted owner remain unrecoverable. A full queue also leaves remaining candidates for a later startup. This is conservative at-least-once orchestration, not exactly-once execution: tool starts after the latest checkpoint are never replayed automatically.
 
 ## Scheduled tasks
 

@@ -17,7 +17,7 @@ mod media_integration;
 mod recovery;
 mod telegram;
 
-use std::{sync::Arc, time::Duration};
+use std::{str::FromStr, sync::Arc, time::Duration};
 
 use actix_web::{App, HttpServer, middleware, web};
 use agent_server::{LanInvitationConfig, auth::TelegramAuth};
@@ -25,7 +25,7 @@ use agent_service::{AgentRuntimeExecutor, FamilyService, RunManager};
 use agent_storage::{
     FamilyInvitationStore, FamilyStore, FileUserIdentityStore, ModelCatalogOverrideStore,
     SqliteConversationStore, SqliteExecutionStore, SqliteFamilyStore,
-    SqliteModelCatalogOverrideStore,
+    SqliteModelCatalogOverrideStore, UserId, UserIdentityStore,
 };
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -324,6 +324,25 @@ async fn main() -> Result<()> {
         telegram_auth.register_run(run_id.clone(), &owner);
         telegram_auth.register_one_shot_run(run_id);
     }
+    // Restore visibility for direct API runs whose ownership is persisted as
+    // a stable EME user ID rather than a conversation or Telegram subject.
+    for (run_id, owner) in execution_store
+        .list_run_owners()
+        .await
+        .context("loading API run ownership")?
+    {
+        let user_id = UserId::from_str(&owner)
+            .with_context(|| format!("invalid persisted owner for run {run_id}"))?;
+        if let Some(identity) = identity_store
+            .find_identity_for_user("telegram", user_id)
+            .context("resolving API run owner identity")?
+        {
+            telegram_auth.register_run(
+                run_id.to_string(),
+                &format!("telegram:{}", identity.subject),
+            );
+        }
+    }
     let manager = RunManager::new(executor, args.max_concurrent_runs, args.max_queued_runs)
         .context("configuring run manager")?
         .with_storage(execution_store.clone());
@@ -333,6 +352,7 @@ async fn main() -> Result<()> {
         &conversation_store,
         &identity_store,
         &family_service,
+        &task_registry,
     )
     .await
     .context("recovering interrupted agent runs")?;
