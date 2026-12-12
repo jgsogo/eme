@@ -19,7 +19,6 @@ use crate::auth::TelegramAuth;
 
 const MIN_INTERVAL_SECONDS: u64 = 300;
 const MAX_INTERVAL_SECONDS: u64 = 86_400;
-const DEFAULT_INTERVAL_SECONDS: u64 = 900;
 
 #[derive(Clone)]
 pub struct GmailAutomationStore {
@@ -171,10 +170,10 @@ impl GmailAutomationStore {
             tx.execute(
                 "INSERT OR IGNORE INTO gmail_email_deliveries(id,user_id,connection_id,message_id,filter_id,agent,prompt,conversation_id,artifact_ref,status,created_at)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'pending',?10)",
-                params![delivery.id.to_string(),delivery.user_id,account.connection_id,
+                params![delivery.id.to_string(),delivery.user_id.as_str(),account.connection_id.as_str(),
                     delivery.artifact_ref.get("message_id").and_then(serde_json::Value::as_str).unwrap_or(""),
                     delivery.artifact_ref.get("filter_id").and_then(serde_json::Value::as_str).unwrap_or(""),
-                    delivery.agent,delivery.prompt,delivery.conversation_id,artifact,Utc::now().to_rfc3339()],
+                    delivery.agent.as_str(),delivery.prompt.as_str(),delivery.conversation_id.as_str(),artifact,Utc::now().to_rfc3339()],
             ).map_err(|e| e.to_string())?;
         }
         tx.execute("UPDATE gmail_automation_accounts SET history_id=?3,last_polled_at=?4 WHERE user_id=?1 AND connection_id=?2",
@@ -281,8 +280,8 @@ async fn poll_due_accounts(
             Ok(result) => result,
             Err(error) => {
                 warn!(%error, connection_id=%account.connection_id, "Gmail history cursor unavailable; reconciling recent messages");
-                let ids = client.recent_message_ids("newer_than:30d -in:sent -in:drafts").await?;
                 let current = client.profile_history_id().await?;
+                let ids = client.recent_message_ids("newer_than:30d -in:sent -in:drafts").await?;
                 (current, ids)
             }
         };
