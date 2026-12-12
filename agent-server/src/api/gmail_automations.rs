@@ -123,8 +123,12 @@ async fn save_filter(
     if body.connection_id.trim().is_empty() {
         return HttpResponse::BadRequest().body("connection_id is required");
     }
-    if !catalog.list().iter().any(|agent| agent.name == body.agent) {
+    let Some(agent) = catalog.list().iter().find(|agent| agent.name == body.agent) else {
         return HttpResponse::BadRequest().body("Unknown agent");
+    };
+    if !agent.tools.iter().any(|tool| tool == "google.email.get") {
+        return HttpResponse::BadRequest()
+            .body("The selected agent must have the google.email.get tool enabled to process email artifacts.");
     }
     let filter = GmailEmailFilter {
         id: body.id.unwrap_or_else(Uuid::new_v4),
