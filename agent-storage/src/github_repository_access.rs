@@ -238,3 +238,99 @@ fn valid_full_name(value: &str) -> bool {
 fn backend(error: rusqlite::Error) -> GitHubRepositoryAccessError {
     GitHubRepositoryAccessError::Backend(error.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ExternalConnectionId, UserId};
+
+    fn database_path() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("eme-github-policy-{}.sqlite", uuid::Uuid::new_v4()))
+    }
+
+    #[tokio::test]
+    async fn selections_are_isolated_by_user_and_connection_and_can_be_updated() {
+        let path = database_path();
+        let store = SqliteGitHubRepositoryStore::open(&path).unwrap();
+        let owner = UserId::new();
+        let connection = ExternalConnectionId::new();
+        store
+            .replace_selection(
+                owner,
+                connection,
+                42,
+                vec![GitHubRepositoryAccess {
+                    connection_id: connection,
+                    installation_id: 42,
+                    repository_id: 1001,
+                    repository_full_name: "octo/hello-world".into(),
+                    read_enabled: true,
+                    write_enabled: false,
+                }],
+            )
+            .await
+            .unwrap();
+
+        let selected = store
+            .find_by_full_name(owner, "OCTO/HELLO-WORLD")
+            .await
+            .unwrap();
+        assert_eq!(selected.len(), 1);
+        assert!(selected[0].read_enabled);
+        assert!(!selected[0].write_enabled);
+
+        store
+            .update_access(owner, connection, 1001, true, true)
+            .await
+            .unwrap();
+        let updated = store.list_for_connection(owner, connection).await.unwrap();
+        assert_eq!(updated.len(), 1);
+        assert!(updated[0].write_enabled);
+
+        let other_user = store
+            .find_by_full_name(UserId::new(), "octo/hello-world")
+            .await
+            .unwrap();
+        assert!(other_user.is_empty());
+        store.remove_connection(owner, connection).await.unwrap();
+        assert!(
+            store
+                .find_by_full_name(owner, "octo/hello-world")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn write_access_requires_read_access() {
+        let path = database_path();
+        let store = SqliteGitHubRepositoryStore::open(&path).unwrap();
+        let owner = UserId::new();
+        let connection = ExternalConnectionId::new();
+        let result = store
+            .replace_selection(
+                owner,
+                connection,
+                42,
+                vec![GitHubRepositoryAccess {
+                    connection_id: connection,
+                    installation_id: 42,
+                    repository_id: 1001,
+                    repository_full_name: "octo/hello-world".into(),
+                    read_enabled: false,
+                    write_enabled: true,
+                }],
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(GitHubRepositoryAccessError::InvalidPolicy)
+        ));
+        drop(store);
+        let _ = std::fs::remove_file(path);
+    }
+}
