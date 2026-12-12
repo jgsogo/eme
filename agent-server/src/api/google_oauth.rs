@@ -189,6 +189,7 @@ async fn start_oauth(
             "https://www.googleapis.com/auth/calendar.calendarlist.readonly".to_owned(),
             "https://www.googleapis.com/auth/calendar.events".to_owned(),
             "https://www.googleapis.com/auth/gmail.modify".to_owned(),
+            "https://www.googleapis.com/auth/gmail.send".to_owned(),
             "openid".to_owned(),
             "email".to_owned(),
         ],
