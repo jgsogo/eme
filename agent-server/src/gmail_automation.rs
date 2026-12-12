@@ -13,7 +13,7 @@ use agent_artifacts::{
 };
 use agent_runtime::ToolContext;
 use agent_service::RunManager;
-use agent_storage::{FileUserIdentityStore, SqliteArtifactStore, UserId, UserIdentityStore};
+use agent_storage::{FileUserIdentityStore, SqliteArtifactStore, SqliteExecutionStore, UserId, UserIdentityStore};
 use chrono::{DateTime, Utc};
 use google_tool::{GmailPollingClient, GoogleCalendarRuntimeConfig};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -375,6 +375,7 @@ pub fn start_gmail_automation_poller(
     artifacts: Arc<SqliteArtifactStore>,
     manager: RunManager,
     identities: Arc<FileUserIdentityStore>,
+    execution: Arc<SqliteExecutionStore>,
     auth: Arc<TelegramAuth>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -388,7 +389,7 @@ pub fn start_gmail_automation_poller(
             if let Err(error) = poll_due_accounts(&store, &runtime, &artifacts).await {
                 warn!(%error,"Gmail polling pass failed");
             }
-            if let Err(error) = dispatch_pending(&store, &manager, &identities, &auth).await {
+            if let Err(error) = dispatch_pending(&store, &manager, &identities, &execution, &auth).await {
                 warn!(%error,"Gmail automation dispatch pass failed");
             }
         }
@@ -579,6 +580,7 @@ async fn dispatch_pending(
     store: &GmailAutomationStore,
     manager: &RunManager,
     identities: &Arc<FileUserIdentityStore>,
+    execution: &Arc<SqliteExecutionStore>,
     auth: &Arc<TelegramAuth>,
 ) -> Result<(), String> {
     for (id, user, agent, prompt, conversation_id, _artifact) in store.pending()? {
@@ -602,6 +604,9 @@ async fn dispatch_pending(
             )
             .await
             .map_err(|e| e.to_string())?;
+        if let Err(error) = execution.associate_run_owner(run_id.as_uuid(), &user).await {
+            warn!(%error, run_id=%run_id, "could not persist Gmail automation run ownership");
+        }
         auth.register_run(
             run_id.to_string(),
             &format!("telegram:{}", identity.subject),
