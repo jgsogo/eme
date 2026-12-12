@@ -94,13 +94,8 @@ pub fn authorization_request(
         .add_scope(Scope::new("email".to_owned()))
         .set_pkce_challenge(challenge);
     request = match scope {
-        CalendarScope::ReadOnly => request
-            .add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned()))
-            .add_scope(Scope::new(GMAIL_READONLY.to_owned())),
-        CalendarScope::ReadWrite => request
-            .add_scope(Scope::new(CALENDAR_EVENTS.to_owned()))
-            .add_scope(Scope::new(GMAIL_MODIFY.to_owned()))
-            .add_scope(Scope::new(GMAIL_SEND.to_owned())),
+        CalendarScope::ReadOnly => request.add_scope(Scope::new(CALENDAR_EVENTS_READONLY.to_owned())),
+        CalendarScope::ReadWrite => request.add_scope(Scope::new(CALENDAR_EVENTS.to_owned())),
     };
     let (url, state) = request.url();
     Ok(PendingAuthorization {
@@ -268,9 +263,36 @@ mod tests {
         let scopes = query_parameter(&url, "scope").expect("scope parameter");
         assert!(scopes.contains(CALENDAR_LIST_READONLY));
         assert!(scopes.contains(CALENDAR_EVENTS_READONLY));
-        assert!(scopes.contains(GMAIL_READONLY));
+        assert!(!scopes.contains(GMAIL_READONLY));
         assert!(!scopes.split_whitespace().any(|scope| scope == CALENDAR_EVENTS));
         assert!(!scopes.split_whitespace().any(|scope| scope == GMAIL_MODIFY));
+    }
+
+    fn gmail_authorization_url(scope: GmailScope) -> Url {
+        let config = GoogleOAuthConfig {
+            client_id: "test-client".to_owned(),
+            client_secret: "test-secret".to_owned(),
+            redirect_uri: "http://localhost:8080/integrations/google/oauth/callback".to_owned(),
+        };
+        gmail_authorization_request(&config, scope)
+            .expect("Gmail authorization URL should be constructed")
+            .authorization_url
+    }
+
+    #[test]
+    fn gmail_read_only_authorization_requests_only_read_scope() {
+        let scopes = query_parameter(&gmail_authorization_url(GmailScope::ReadOnly), "scope").unwrap();
+        assert!(scopes.contains(GMAIL_READONLY));
+        assert!(!scopes.contains(GMAIL_MODIFY));
+        assert!(!scopes.contains(GMAIL_SEND));
+    }
+
+    #[test]
+    fn gmail_read_write_authorization_requests_modify_and_send_scopes() {
+        let scopes = query_parameter(&gmail_authorization_url(GmailScope::ReadWrite), "scope").unwrap();
+        assert!(scopes.contains(GMAIL_MODIFY));
+        assert!(scopes.contains(GMAIL_SEND));
+        assert!(!scopes.contains(GMAIL_READONLY));
     }
 
     #[test]
