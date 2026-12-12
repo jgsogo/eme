@@ -27,6 +27,9 @@
     <button type="button" class="integration-nav-item" data-integration="trakt" aria-pressed="false">
      <span class="integration-nav-icon trakt" aria-hidden="true">T</span><span class="integration-nav-copy"><strong>Trakt</strong><small id="trakt-integration-summary">Personal viewing history and ratings</small></span><span class="integration-nav-chevron" aria-hidden="true">›</span>
     </button>
+    <button type="button" class="integration-nav-item" data-integration="github" aria-pressed="false">
+     <span class="integration-nav-icon" aria-hidden="true">GH</span><span class="integration-nav-copy"><strong>GitHub</strong><small id="github-integration-summary">Repositories and development activity</small></span><span class="integration-nav-chevron" aria-hidden="true">›</span>
+    </button>
    </div>
   </aside>
   <section class="panel integration-details" aria-label="Integration details">
@@ -47,6 +50,11 @@
      <button type="button" id="trakt-connect" disabled>Connect Trakt</button>
     </div>
     <div id="trakt-profiles" class="google-connections"><div class="empty">Loading your media profiles…</div></div>
+   </section>
+   <section id="github-integration-panel" data-integration-panel="github" hidden>
+    <div class="integration-details-heading"><div><h3>GitHub</h3><p class="hint">Connect your GitHub account, install the EME GitHub App on an account or organization, then choose which repositories agents can read or write.</p></div></div>
+    <div class="integration-actions"><button type="button" id="github-connect">Connect GitHub</button></div>
+    <div id="github-connections" class="google-connections"><div class="empty">Loading GitHub connections…</div></div>
    </section>
   </section>
  </div>
