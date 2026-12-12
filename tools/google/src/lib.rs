@@ -1,7 +1,7 @@
 //! Google integrations for the agent platform.
 //!
-//! This crate groups tools for Google services. Calendar tools are available
-//! today; Gmail tools can be added here without introducing another crate.
+//! This crate groups tools for Google Calendar and Gmail. Both services share
+//! the user's encrypted Google connection and token-refresh coordinator.
 
 mod artifacts;
 pub(crate) mod calendar;
