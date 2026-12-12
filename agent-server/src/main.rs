@@ -274,6 +274,7 @@ async fn main() -> Result<()> {
         &conversation_store,
         &identity_store,
         &family_service,
+        &task_registry,
     )
     .await
     .context("recovering interrupted agent runs")?;
