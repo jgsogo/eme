@@ -1,0 +1,16 @@
+name = "github.issue.comment"
+description = "Create an issue or pull-request conversation comment. Requires explicit EME write permission for the selected repository."
+[parameters]
+type = "object"
+additionalProperties = false
+required = ["repository", "issue_number", "body"]
+[parameters.properties.repository]
+type = "string"
+description = "Repository in owner/name form."
+[parameters.properties.issue_number]
+type = "integer"
+minimum = 1
+[parameters.properties.body]
+type = "string"
+minLength = 1
+maxLength = 60000
