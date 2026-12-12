@@ -2,7 +2,7 @@
 use agent_runtime::{Tool, ToolContext, ToolError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use crate::GitHubRuntimeConfig;
+use crate::{GitHubRuntimeConfig, audit};
 
 pub(crate) struct GitHubPullRequestDiff { runtime: Option<GitHubRuntimeConfig> }
 impl GitHubPullRequestDiff { pub(crate) fn new(runtime: Option<GitHubRuntimeConfig>) -> Self { Self { runtime } } }
@@ -18,6 +18,7 @@ impl Tool for GitHubPullRequestDiff {
         let client=runtime.client_for_repository(user_id,repository,false).await.map_err(execution)?;
         let diff=client.get_text(&format!("/repos/{repository}/pulls/{number}"),"application/vnd.github.diff").await.map_err(execution)?;
         let bounded:String=diff.chars().take(50000).collect();
+        audit::record(context, user_id, repository, "pull_request.get_diff", false);
         Ok(json!({"repository":repository,"pull_request_number":number,"truncated":bounded.len()<diff.len(),"diff":bounded}).to_string())
     }
 }
