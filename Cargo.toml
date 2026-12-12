@@ -39,7 +39,7 @@ oauth2 = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
-jsonschema = "0.64"
+jsonschema = "0.65"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 sha2 = "0.11"
 rusqlite = { version = "0.43", features = ["bundled"] }
