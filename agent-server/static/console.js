@@ -4,7 +4,7 @@ const consoleBase=document.body.dataset.layout==="mobile"?"/mobile":"/console";
 const pendingInviteMatch=window.location.pathname.match(/^\/invite\/([a-fA-F0-9]{64})$/);
 let pendingInviteToken=pendingInviteMatch?pendingInviteMatch[1]:null;
 let familyActionHandler=null;
-const state={googleConnections:[],googleCalendars:{},googleTestErrors:{},traktProfiles:[],traktSummaries:{},traktTestErrors:{},activeIntegration:"google",agents:[],families:[],familyDetails:null,familyInvitations:[],conversations:[],showArchived:false,conversationSearch:"",notes:[],selectedNote:null,tasks:[],taskExecutions:[],selectedTask:null,selected:null,editingConversationId:null,selectedFamilyId:null,managedFamilyId:null,currentUserId:null,messageCount:0,messages:[],retry:null,runId:null,eventSource:null,runEvents:[],activeRuns:{}};
+const state={googleConnections:[],githubConnections:[],githubInstallations:{},githubRepositories:{},googleCalendars:{},googleTestErrors:{},traktProfiles:[],traktSummaries:{},traktTestErrors:{},activeIntegration:"google",agents:[],families:[],familyDetails:null,familyInvitations:[],conversations:[],showArchived:false,conversationSearch:"",notes:[],selectedNote:null,tasks:[],taskExecutions:[],selectedTask:null,selected:null,editingConversationId:null,selectedFamilyId:null,managedFamilyId:null,currentUserId:null,messageCount:0,messages:[],retry:null,runId:null,eventSource:null,runEvents:[],activeRuns:{}};
 const $=id=>document.getElementById(id);
 const on=(id,event,handler)=>$(id)?.addEventListener(event,handler);
 function setProfileView(view){
@@ -856,6 +856,8 @@ function renderIntegrationNav(){
  if(traktSummary)traktSummary.textContent=state.traktProfiles.length
   ?state.traktProfiles.length+" personal media profile"+(state.traktProfiles.length===1?"":"s")
   :"Personal profile is provisioned automatically";
+ const githubSummary=$("github-integration-summary");
+ if(githubSummary){const active=state.githubConnections.filter(connection=>connection.status==="active").length;githubSummary.textContent=state.githubConnections.length?active+" active account"+(active===1?"":"s"):"Connect GitHub to authorize repositories"}
 }
 function renderIntegrationView(){
  document.querySelectorAll("[data-integration]").forEach(button=>{
@@ -869,7 +871,7 @@ function renderIntegrationView(){
  });
 }
 function selectIntegration(name){
- if(!["google","trakt"].includes(name))return;
+ if(!["google","trakt","github"].includes(name))return;
  state.activeIntegration=name;
  setProfileView("detail");
  renderIntegrationView();
@@ -894,6 +896,96 @@ function renderGoogleCalendar(connection,calendar,writeScope){
  const accessOptions='<option value="read_only" '+(calendar.access_mode==="read_only"?"selected":"")+'>Read only</option><option value="read_write" '+(calendar.access_mode==="read_write"?"selected":"")+' '+(!writeScope?"disabled":"")+'>Read and write</option>';
  return '<article class="calendar-item" data-calendar-id="'+escapeHtml(calendar.id)+'" data-connection-id="'+escapeHtml(connection.id)+'"><div class="calendar-main"><label class="calendar-select"><input type="checkbox" data-calendar-field="selected" '+(calendar.selected?"checked":"")+'> <span><strong>'+escapeHtml(calendar.display_name||"Untitled calendar")+'</strong><small>'+escapeHtml(calendar.time_zone||"Timezone not provided")+(calendar.provider_access_role?" · Google role: "+escapeHtml(calendar.provider_access_role):"")+'</small></span></label><label class="calendar-access">EME access<select data-calendar-field="access_mode" '+(!calendar.selected?"disabled":"")+'>'+accessOptions+'</select></label></div><div class="calendar-sharing"><div class="calendar-sharing-current">'+(calendar.family_id?'<span class="hint">Shared with '+escapeHtml(state.families.find(f=>f.id===calendar.family_id)?.name||"a family")+' as '+escapeHtml(calendar.family_access||"viewer")+'</span>':'<span class="hint">Not shared with a family</span>')+'</div><div class="calendar-sharing-controls"><label>Family<select data-family-id '+(!familyEnabled?"disabled":"")+'><option value="">Choose a family</option>'+familyOptions+'</select></label><label>Permission<select data-family-access '+(!familyEnabled?"disabled":"")+'><option value="viewer" '+(familyAccess==="viewer"?"selected":"")+'>Viewer</option><option value="contributor" '+(familyAccess==="contributor"?"selected":"")+' '+(calendar.access_mode!=="read_write"?"disabled":"")+'>Contributor</option></select></label><button type="button" class="secondary" data-google-action="share" '+(!familyEnabled?"disabled":"")+'>'+(calendar.family_id?"Update sharing":"Share")+'</button>'+(calendar.family_id?'<button type="button" class="danger" data-google-action="unshare">Stop sharing</button>':"")+'</div>'+(calendar.access_mode!=="read_write"&&calendar.family_access==="contributor"?'<p class="hint">Contributor access requires owner read/write permission.</p>':"")+'</div></article>';
 }
+
+async function loadGitHubConnections(){
+ state.githubConnections=await api("/integrations/github/connections");
+ await Promise.all(state.githubConnections.filter(connection=>connection.status==="active").map(async connection=>{
+  try{state.githubInstallations[connection.id]=await api("/integrations/github/installations?connection_id="+encodeURIComponent(connection.id))}
+  catch(error){state.githubInstallations[connection.id]=[];console.warn("Unable to load GitHub installations",error)}
+ }));
+ renderGitHubConnections();
+}
+function renderGitHubConnections(){
+ renderIntegrationNav();
+ const target=$("github-connections");if(!target)return;
+ if(!state.githubConnections.length){target.innerHTML='<div class="panel integrations-empty"><div class="empty">No GitHub account connected yet. Select Connect GitHub to authorize EME.</div></div>';return}
+ target.innerHTML=state.githubConnections.map(connection=>{
+  const installations=state.githubInstallations[connection.id]||[];
+  const installationCards=installations.length?installations.map(installation=>{
+   const key=connection.id+":"+installation.id,repositories=state.githubRepositories[key];
+   const repoMarkup=repositories?'<div class="github-repository-list">'+repositories.map(repository=>'<div class="github-repository-row" data-github-repo-row data-repository-id="'+escapeHtml(repository.id)+'" data-full-name="'+escapeHtml(repository.full_name)+'"><div><strong>'+escapeHtml(repository.full_name)+'</strong><small>'+(repository.private?'Private':'Public')+' · '+escapeHtml(repository.default_branch||'default branch')+'</small></div><label><input type="checkbox" data-github-read '+(repository.read_enabled?'checked':'')+'> Read</label><label><input type="checkbox" data-github-write '+(repository.write_enabled?'checked':'')+' '+(!repository.read_enabled?'disabled':'')+'> Write</label></div>').join('')+'</div><button type="button" data-github-action="save" data-connection-id="'+escapeHtml(connection.id)+'" data-installation-id="'+escapeHtml(installation.id)+'">Save repository access</button>':'';
+   return '<section class="github-installation"><div class="github-installation-heading"><div><strong>'+escapeHtml(installation.account)+'</strong><small>GitHub App installation · '+escapeHtml(installation.repository_selection||'selected repositories')+'</small></div><button type="button" class="secondary" data-github-action="repositories" data-connection-id="'+escapeHtml(connection.id)+'" data-installation-id="'+escapeHtml(installation.id)+'">Manage repositories</button></div>'+repoMarkup+'</section>';
+  }).join(''):'<p class="hint">No GitHub App installation is visible to this account yet. Install the EME GitHub App to continue.</p>';
+  const installLink=connection.installation_url?'<p><a href="'+escapeHtml(connection.installation_url)+'" target="_blank" rel="noopener noreferrer">Install or configure the EME GitHub App</a></p>':'';
+  return '<section class="panel google-account github-account" data-github-connection="'+escapeHtml(connection.id)+'"><div class="google-account-heading"><div><h3>'+escapeHtml(connection.login||'GitHub account')+'</h3><p class="hint">'+escapeHtml(connection.status)+'</p></div><button type="button" class="danger" data-github-action="disconnect" data-connection-id="'+escapeHtml(connection.id)+'" '+(connection.status!=="active"?'disabled':'')+'>Disconnect</button></div>'+installLink+installationCards+'</section>';
+ }).join('');
+}
+async function loadGitHubRepositories(connectionId,installationId){
+ const key=connectionId+":"+installationId;
+ state.githubRepositories[key]=await api("/integrations/github/installations/"+encodeURIComponent(installationId)+"/repositories?connection_id="+encodeURIComponent(connectionId));
+ renderGitHubConnections();
+}
+async function connectGitHub(){
+ const button=$("github-connect"),status=$("integrations-status"),popup=window.open("about:blank","eme-github-oauth","popup,width=620,height=760");
+ if(!popup){status.textContent="Allow pop-ups for this site to connect GitHub.";return}
+ button.disabled=true;status.textContent="Preparing GitHub authorization…";
+ let completed=false;
+ const before=state.githubConnections.map(connection=>connection.id+":"+connection.status).join("|");
+ const onMessage=async event=>{
+  if(event.origin!==window.location.origin||event.source!==popup||event.data?.type!=="eme-github-oauth"||event.data?.status!=="success")return;
+  completed=true;try{await loadGitHubConnections();status.textContent="GitHub account connected."}catch(error){status.textContent="GitHub authorization succeeded, but refreshing account details failed: "+error.message}
+  if(!popup.closed)popup.close();
+ };
+ window.addEventListener("message",onMessage);
+ try{
+  const auth=await api("/integrations/github/oauth/start",{method:"POST"});
+  popup.location.href=auth.authorization_url;
+  status.textContent="Complete authorization in the GitHub window. If the app is not installed yet, use the installation link below.";
+  const deadline=Date.now()+auth.expires_in_seconds*1000;
+  while(Date.now()<deadline){
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   const connections=await api("/integrations/github/connections"),after=connections.map(connection=>connection.id+":"+connection.status).join("|");
+   if(after!==before){completed=true;await loadGitHubConnections();status.textContent="GitHub account connected.";if(!popup.closed)popup.close();return}
+   if(popup.closed)break;
+  }
+  if(!completed)status.textContent="Authorization was not completed. You can try again.";
+ }catch(error){status.textContent=error.message}
+ finally{window.removeEventListener("message",onMessage);if(!popup.closed)popup.close();button.disabled=false}
+}
+async function handleGitHubIntegrationAction(event){
+ const button=event.target.closest("[data-github-action]");if(!button)return;
+ const action=button.dataset.githubAction,connectionId=button.dataset.connectionId,installationId=button.dataset.installationId,status=$("integrations-status");
+ button.disabled=true;
+ try{
+  if(action==="repositories"){
+   await loadGitHubRepositories(connectionId,installationId);status.textContent="Repository access settings loaded.";
+  }else if(action==="save"){
+   const card=button.closest(".github-installation");
+   const repositories=[...card.querySelectorAll("[data-github-repo-row]")].map(row=>({repository_id:Number(row.dataset.repositoryId),full_name:row.dataset.fullName,read:row.querySelector("[data-github-read]").checked,write:row.querySelector("[data-github-write]").checked}));
+   await api("/integrations/github/repositories",{method:"PUT",body:JSON.stringify({connection_id:connectionId,installation_id:Number(installationId),repositories})});
+   status.textContent="GitHub repository permissions saved.";
+   await loadGitHubRepositories(connectionId,installationId);
+  }else if(action==="disconnect"){
+   const connection=state.githubConnections.find(item=>item.id===connectionId);
+   if(!window.confirm("Disconnect "+(connection?.login||"this GitHub account")+"? Agents will immediately lose access to its selected repositories."))return;
+   await api("/integrations/github/connections/"+encodeURIComponent(connectionId),{method:"DELETE"});
+   delete state.githubInstallations[connectionId];
+   for(const key of Object.keys(state.githubRepositories))if(key.startsWith(connectionId+":"))delete state.githubRepositories[key];
+   await loadGitHubConnections();status.textContent="GitHub account disconnected.";
+  }
+ }catch(error){status.textContent=error.message}
+ finally{button.disabled=false}
+}
+function handleGitHubRepositoryChange(event){
+ const read=event.target.closest("[data-github-read]"),write=event.target.closest("[data-github-write]");
+ if(!read&&!write)return;
+ const row=event.target.closest("[data-github-repo-row]");
+ const readInput=row.querySelector("[data-github-read]"),writeInput=row.querySelector("[data-github-write]");
+ if(write&&writeInput.checked)readInput.checked=true;
+ if(read&&!readInput.checked)writeInput.checked=false;
+ writeInput.disabled=!readInput.checked;
+}
+
 async function loadGoogleConnections(){
  state.googleConnections=await api("/integrations/google/connections");
  await Promise.all(state.googleConnections.filter(c=>c.status==="active").map(async c=>{try{state.googleCalendars[c.id]=await api("/integrations/google/connections/"+encodeURIComponent(c.id)+"/calendars")}catch(e){state.googleCalendars[c.id]=[]}}));
@@ -939,6 +1031,7 @@ async function loadIntegrations(){
  const status=$("integrations-status");renderIntegrationView();await loadFamilies();const errors=[];
  try{await loadGoogleConnections()}catch(e){const message=e.message.includes("Google OAuth is not configured")?"Google Calendar integration is not configured on this server.":e.message;$("google-connections").innerHTML='<div class="panel integrations-empty"><div class="empty">'+escapeHtml(message)+'</div></div>';errors.push(message)}
  try{await loadTraktProfiles()}catch(e){const message=e.message.includes("Trakt OAuth is not configured")?"Trakt integration is not configured on this server.":e.message;$("trakt-profiles").innerHTML='<div class="panel integrations-empty"><div class="empty">'+escapeHtml(message)+'</div></div>';errors.push(message);renderIntegrationNav()}
+ try{await loadGitHubConnections()}catch(e){const message=e.message.includes("GitHub App integration is not configured")?"GitHub App integration is not configured on this server.":e.message;$("github-connections").innerHTML='<div class="panel integrations-empty"><div class="empty">'+escapeHtml(message)+'</div></div>';errors.push(message);renderIntegrationNav()}
  status.textContent=errors.join(" ");
 }
 async function connectTrakt(profile){
@@ -1035,6 +1128,9 @@ async function handleGoogleCalendarChange(event){
  catch(e){status.textContent=e.message;await loadGoogleConnections()}
 }
 on("google-connect","click",connectGoogle);
+on("github-connect","click",connectGitHub);
+on("github-connections","click",handleGitHubIntegrationAction);
+on("github-connections","change",handleGitHubRepositoryChange);
 
 on("integrations-sidebar","click",event=>{
  const button=event.target.closest("[data-integration]");
