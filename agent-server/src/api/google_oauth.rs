@@ -523,6 +523,31 @@ async fn test_connection(
                 .body(format!("Google authentication failed: {error}"));
         }
     };
+    let has_calendar_scope = connection.granted_scopes.iter().any(|scope| {
+        matches!(
+            scope.as_str(),
+            "https://www.googleapis.com/auth/calendar.events.readonly"
+                | "https://www.googleapis.com/auth/calendar.events"
+                | "https://www.googleapis.com/auth/calendar"
+                | "https://www.googleapis.com/auth/calendar.readonly"
+        )
+    });
+    if !has_calendar_scope {
+        let has_gmail_scope = connection.granted_scopes.iter().any(|scope| {
+            scope.starts_with("https://www.googleapis.com/auth/gmail.")
+        });
+        return if has_gmail_scope {
+            HttpResponse::Ok().json(serde_json::json!({
+                "success": true,
+                "message": "Google authentication is working. Gmail access is configured; Calendar has not been connected.",
+                "gmail_access": connection.granted_scopes.iter()
+                    .find(|scope| scope.starts_with("eme:gmail:"))
+                    .map(|scope| if scope == "eme:gmail:read_write" { "read_write" } else { "read_only" })
+            }))
+        } else {
+            HttpResponse::Conflict().body("This Google account has no Calendar or Gmail permissions")
+        };
+    }
     match list_calendars_with_access_token(&access_token).await {
         Ok(calendars) => HttpResponse::Ok().json(serde_json::json!({
             "success": true,
