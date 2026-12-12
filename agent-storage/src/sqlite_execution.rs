@@ -56,6 +56,9 @@ impl SqliteExecutionStore {
         connection
             .execute_batch(include_str!("../migrations/0014_execution_checkpoints.sql"))
             .map_err(backend)?;
+        connection
+            .execute_batch(include_str!("../migrations/0015_run_owners.sql"))
+            .map_err(backend)?;
         ensure_message_column(
             &connection,
             "run_id",
@@ -107,6 +110,72 @@ impl SqliteExecutionStore {
             )
             .map_err(backend)?;
         Ok(())
+    }
+
+    /// Associates a conversation-less API run with its authenticated EME user.
+    /// Repeating the same association is safe; changing its owner is rejected.
+    pub async fn associate_run_owner(
+        &self,
+        run_id: Uuid,
+        user_id: &str,
+    ) -> Result<(), StorageError> {
+        let connection = self.connection.lock().await;
+        let existing: Option<String> = connection
+            .query_row(
+                "SELECT user_id FROM run_owners WHERE run_id = ?1",
+                [run_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(backend)?;
+        if let Some(existing) = existing {
+            return if existing == user_id {
+                Ok(())
+            } else {
+                Err(StorageError::InvalidAssociation(format!(
+                    "run {run_id} already belongs to another user"
+                )))
+            };
+        }
+        let exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE id = ?1)",
+                [run_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(backend)?;
+        if !exists {
+            return Err(StorageError::NotFound(format!("run {run_id}")));
+        }
+        connection
+            .execute(
+                "INSERT INTO run_owners(run_id, user_id) VALUES (?1, ?2)",
+                params![run_id.to_string(), user_id],
+            )
+            .map_err(backend)?;
+        Ok(())
+    }
+
+    /// Returns durable principal ownership for conversation-less API runs.
+    pub async fn list_run_owners(&self) -> Result<Vec<(Uuid, String)>, StorageError> {
+        let connection = self.connection.lock().await;
+        let mut statement = connection
+            .prepare("SELECT run_id, user_id FROM run_owners ORDER BY run_id")
+            .map_err(backend)?;
+        let rows = statement
+            .query_map([], |row| {
+                let run_id: String = row.get(0)?;
+                let user_id: String = row.get(1)?;
+                Ok((run_id, user_id))
+            })
+            .map_err(backend)?;
+        rows.map(|row| {
+            let (run_id, user_id) = row.map_err(backend)?;
+            let run_id = Uuid::parse_str(&run_id)
+                .map_err(|error| StorageError::Backend(error.to_string()))?;
+            Ok((run_id, user_id))
+        })
+        .collect()
     }
 
     /// Returns persisted one-shot ownership associations for startup recovery.
