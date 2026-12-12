@@ -2,6 +2,7 @@
 
 use std::{
     path::Path,
+    str::FromStr,
     sync::{Arc, Mutex},
     time::Duration,
 };
