@@ -81,7 +81,7 @@ impl GitHubOAuthState {
             connections: None,
             repositories: None,
             app_slug,
-            clients: Arc::new(Mutex::new(HashMap::new())),
+            clients: Arc::new(GitHubClientCache::default()),
         }
     }
 
