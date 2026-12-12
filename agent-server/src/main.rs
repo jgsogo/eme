@@ -188,6 +188,10 @@ async fn main() -> Result<()> {
         .map_err(anyhow::Error::msg)
         .context("configuring Google OAuth integration")?;
     let google_runtime = google_oauth_state.calendar_runtime(Arc::clone(&family_service));
+    let github_oauth_state = agent_server::GitHubOAuthState::from_env(&args.data_dir)
+        .map_err(anyhow::Error::msg)
+        .context("configuring GitHub App integration")?;
+    let github_runtime = github_oauth_state.runtime();
     let media_integration = MediaIntegration::from_env(
         &args.data_dir,
         Arc::clone(&family_store) as Arc<dyn FamilyStore>,
@@ -217,6 +221,7 @@ async fn main() -> Result<()> {
             meal_planner_store.clone(),
             Arc::clone(&family_store) as Arc<dyn FamilyStore>,
             google_runtime,
+            github_runtime,
             media_integration.tools,
             model_catalog_overrides,
         )
@@ -423,6 +428,7 @@ async fn main() -> Result<()> {
             .app_data(web::Data::new(task_registry.clone()))
             .app_data(web::Data::new(meal_planner_store.clone()))
             .app_data(web::Data::new(google_oauth_state.clone()))
+            .app_data(web::Data::new(github_oauth_state.clone()))
             .app_data(web::Data::new(media_api_state.clone()))
             .app_data(web::Data::from(Arc::clone(&telegram_auth)));
         if let Some(config) = lan_invitation_config.clone() {
@@ -496,6 +502,7 @@ async fn main() -> Result<()> {
             .service(invitation_page)
             .service(agent_server::auth::auth_api())
             .service(agent_server::google_integrations_api())
+            .service(agent_server::github_integrations_api())
             .service(agent_server::media_api())
             .service(agent_server::conversations_api())
             .service(agent_server::conversation_artifacts_v2_api())

@@ -18,6 +18,7 @@ alexa-tool = { path = "../tools/alexa" }
 telegram-tool = { path = "../tools/telegram" }
 meteosource-tool = { path = "../tools/meteosource" }
 google-tool = { path = "../tools/google" }
+github-tool = { path = "../tools/github" }
 tavily-tool = { path = "../tools/tavily" }
 common-tools = { path = "../tools/common" }
 tasks-tool = { path = "../tools/tasks" }
