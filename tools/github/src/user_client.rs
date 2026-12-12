@@ -66,18 +66,26 @@ impl GitHubUserClient {
     pub async fn installations(&self) -> Result<Vec<GitHubInstallation>, GitHubError> {
         let mut output = Vec::new();
         for page in 1..=100 {
-            let response = self.http
-                .get(format!("{API_ROOT}/user/installations?per_page=100&page={page}"))
+            let response = self
+                .http
+                .get(format!(
+                    "{API_ROOT}/user/installations?per_page=100&page={page}"
+                ))
                 .bearer_auth(&self.token)
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
-                .send().await?;
+                .send()
+                .await?;
             let values = decode::<InstallationList>(response).await?.installations;
             let count = values.len();
             output.extend(values);
-            if count < 100 { return Ok(output); }
+            if count < 100 {
+                return Ok(output);
+            }
         }
-        Err(GitHubError::Configuration("GitHub installation pagination exceeded 100 pages".into()))
+        Err(GitHubError::Configuration(
+            "GitHub installation pagination exceeded 100 pages".into(),
+        ))
     }
 
     pub async fn installation_repositories(
@@ -85,7 +93,9 @@ impl GitHubUserClient {
         installation_id: u64,
     ) -> Result<Vec<GitHubRepository>, GitHubError> {
         if installation_id == 0 {
-            return Err(GitHubError::Configuration("installation ID must be positive".into()));
+            return Err(GitHubError::Configuration(
+                "installation ID must be positive".into(),
+            ));
         }
         let mut output = Vec::new();
         for page in 1..=100 {
@@ -98,9 +108,13 @@ impl GitHubUserClient {
             let values = decode::<RepositoryList>(response).await?.repositories;
             let count = values.len();
             output.extend(values);
-            if count < 100 { return Ok(output); }
+            if count < 100 {
+                return Ok(output);
+            }
         }
-        Err(GitHubError::Configuration("GitHub repository pagination exceeded 100 pages".into()))
+        Err(GitHubError::Configuration(
+            "GitHub repository pagination exceeded 100 pages".into(),
+        ))
     }
 }
 
