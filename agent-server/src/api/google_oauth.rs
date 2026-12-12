@@ -430,7 +430,7 @@ async fn list_connections(
                 .map(|connection| ConnectedGoogleAccount {
                     id: connection.id,
                     email: connection.display_email,
-                    scopes: connection.granted_scopes,
+                    scopes: connection.granted_scopes.into_iter().filter(|scope| scope.starts_with("https://")).collect(),
                     status: connection.status,
                     updated_at: connection.updated_at,
                 })
