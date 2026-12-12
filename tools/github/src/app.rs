@@ -62,7 +62,7 @@ impl GitHubAppConfig {
         let key = RsaKeyPair::from_der(&der).map_err(|error| {
             GitHubError::Configuration(format!("invalid RSA private key: {error}"))
         })?;
-        let mut signature = vec![0; key.public_modulus_len()];
+        let mut signature = vec![0; key.public().modulus_len()];
         key.sign(
             &RSA_PKCS1_SHA256,
             &SystemRandom::new(),
