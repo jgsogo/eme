@@ -9,6 +9,7 @@
 //! every repository operation; the tools never infer permissions from model input.
 
 mod app;
+mod audit;
 mod client;
 mod error;
 mod installation_token;
