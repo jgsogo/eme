@@ -75,7 +75,7 @@ impl GitHubClient {
     /// Fetch a text representation such as a pull-request diff.
     pub async fn get_text(&self, path: &str, accept: &str) -> Result<String, GitHubError> {
         if !path.starts_with('/') || path.starts_with("//") || path.contains("..")
-            || path.contains('#') || path.contains('\\\\')
+            || path.contains('#') || path.contains('\\')
         {
             return Err(GitHubError::Configuration(
                 "GitHub API path must be a safe absolute API path".into(),
