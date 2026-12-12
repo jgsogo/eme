@@ -171,6 +171,40 @@ fn selected_headers(message: &Value) -> Value {
     }
     Value::Object(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_plain_text_from_nested_mime_parts() {
+        let encoded = URL_SAFE_NO_PAD.encode("Hello from Gmail");
+        let payload = json!({
+            "mimeType": "multipart/alternative",
+            "parts": [
+                {"mimeType": "text/html", "body": {"data": URL_SAFE_NO_PAD.encode("<p>ignored</p>")}},
+                {"mimeType": "text/plain", "body": {"data": encoded}}
+            ]
+        });
+        let mut bodies = Vec::new();
+        collect_plain_text(&payload, &mut bodies);
+        assert_eq!(bodies, vec!["Hello from Gmail"]);
+    }
+
+    #[test]
+    fn extracts_only_selected_message_headers() {
+        let message = json!({"payload":{"headers":[
+            {"name":"From","value":"sender@example.com"},
+            {"name":"Subject","value":"Hello"},
+            {"name":"X-Internal","value":"not exposed"}
+        ]}});
+        let headers = selected_headers(&message);
+        assert_eq!(headers["from"], "sender@example.com");
+        assert_eq!(headers["subject"], "Hello");
+        assert!(headers.get("x-internal").is_none());
+    }
+}
+
 fn collect_plain_text(part: &Value, output: &mut Vec<String>) {
     if part.get("mimeType").and_then(Value::as_str) == Some("text/plain") {
         if let Some(data) = part.pointer("/body/data").and_then(Value::as_str) {
