@@ -1,12 +1,28 @@
 name = "google.email.get"
-description = "Read a Gmail message by its message ID. Returns selected headers, snippet and decoded plain-text body. Supply connection_id when more than one Gmail account is connected."
+description = "Read a Gmail message by its message ID or a google.email_message_ref artifact. When an email artifact is supplied, its connection and message IDs are resolved securely. Returns selected headers, snippet and decoded plain-text body."
+
 [parameters]
 type = "object"
 additionalProperties = false
-required = ["message_id"]
+oneOf = [
+  { required = ["message_id"] },
+  { required = ["email"] }
+]
+
 [parameters.properties.message_id]
 type = "string"
 minLength = 1
+
+[parameters.properties.email]
+type = "object"
+description = "Artifact reference supplied by a Gmail email automation."
+required = ["id", "type_id", "schema_version", "revision"]
+[parameters.properties.email.properties]
+id = { type = "string" }
+type_id = { type = "string", const = "google.email_message_ref" }
+schema_version = { type = "integer", const = 1 }
+revision = { type = "integer", minimum = 1 }
+
 [parameters.properties.connection_id]
 type = "string"
-description = "Optional EME Google connection ID when multiple Gmail accounts are connected."
+description = "Optional EME Google connection ID when multiple Gmail accounts are connected. Must match the email artifact when one is supplied."

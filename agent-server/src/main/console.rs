@@ -1005,3 +1005,24 @@ pub(super) async fn shopping_list_script() -> impl Responder {
         .content_type("text/javascript; charset=utf-8")
         .body(include_str!("../../static/shopping-list.js"))
 }
+
+#[get("/console/gmail-automations")]
+pub(super) async fn gmail_automations_page() -> impl Responder {
+    HttpResponse::Ok()
+        .content_type("text/html; charset=utf-8")
+        .body(include_str!("../../static/gmail_automations.html"))
+}
+
+#[get("/mobile/gmail-automations")]
+pub(super) async fn mobile_gmail_automations_page() -> impl Responder {
+    HttpResponse::Ok()
+        .content_type("text/html; charset=utf-8")
+        .body(include_str!("../../static/mobile_gmail_automations.html"))
+}
+
+#[get("/assets/gmail-automations.js")]
+pub(super) async fn gmail_automations_script() -> impl Responder {
+    HttpResponse::Ok()
+        .content_type("text/javascript; charset=utf-8")
+        .body(include_str!("../../static/gmail-automations.js"))
+}

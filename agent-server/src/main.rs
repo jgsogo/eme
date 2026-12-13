@@ -41,19 +41,20 @@ use console::{
     agents_page, agents_script, books_libraries_page, books_page, books_script,
     console_auth_script, console_root, console_script, console_stylesheet, conversations_page,
     desktop_header_script, desktop_monthly_planner_script, desktop_monthly_school_menus_script,
-    families_page, favicon, integrations_page, invitation_page, libraries_script,
-    list_configured_providers, list_registered_tools, login_page, login_script,
-    meals_family_script, meals_page, mobile_admin_agents_page, mobile_admin_providers_page,
-    mobile_admin_stylesheet, mobile_admin_tools_page, mobile_admin_usage_page,
-    mobile_base_stylesheet, mobile_books_libraries_page, mobile_books_page,
-    mobile_conversations_page, mobile_families_page, mobile_integrations_page,
-    mobile_meal_planner_page, mobile_meals_page, mobile_notes_page, mobile_profile_page,
-    mobile_root, mobile_school_menus_page, mobile_script, mobile_shopping_list_page,
-    mobile_stylesheet, mobile_tasks_page, notes_page, profile_page, providers_page,
-    providers_script, providers_stylesheet, recipes_page, recipes_script, school_menus_page,
-    school_menus_script, shopping_list_page, shopping_list_script, tasks_page,
-    test_configured_providers, tools_page, tools_script, update_model_catalog_override, usage_page,
-    usage_script, usage_stylesheet, weekly_planner_page, weekly_planner_script,
+    families_page, favicon, gmail_automations_page, gmail_automations_script, integrations_page,
+    invitation_page, libraries_script, list_configured_providers, list_registered_tools,
+    login_page, login_script, meals_family_script, meals_page, mobile_admin_agents_page,
+    mobile_admin_providers_page, mobile_admin_stylesheet, mobile_admin_tools_page,
+    mobile_admin_usage_page, mobile_base_stylesheet, mobile_books_libraries_page,
+    mobile_books_page, mobile_conversations_page, mobile_families_page,
+    mobile_gmail_automations_page, mobile_integrations_page, mobile_meal_planner_page,
+    mobile_meals_page, mobile_notes_page, mobile_profile_page, mobile_root,
+    mobile_school_menus_page, mobile_script, mobile_shopping_list_page, mobile_stylesheet,
+    mobile_tasks_page, notes_page, profile_page, providers_page, providers_script,
+    providers_stylesheet, recipes_page, recipes_script, school_menus_page, school_menus_script,
+    shopping_list_page, shopping_list_script, tasks_page, test_configured_providers, tools_page,
+    tools_script, update_model_catalog_override, usage_page, usage_script, usage_stylesheet,
+    weekly_planner_page, weekly_planner_script,
 };
 use media_integration::MediaIntegration;
 
@@ -216,7 +217,7 @@ async fn main() -> Result<()> {
             task_registry.clone(),
             meal_planner_store.clone(),
             Arc::clone(&family_store) as Arc<dyn FamilyStore>,
-            google_runtime,
+            google_runtime.clone(),
             media_integration.tools,
             model_catalog_overrides,
         )
@@ -363,6 +364,19 @@ async fn main() -> Result<()> {
         Arc::clone(&family_service),
     );
     info!("task scheduler started");
+    let gmail_automation_store =
+        agent_server::GmailAutomationStore::open(args.data_dir.join("gmail_automations.sqlite"))
+            .map_err(anyhow::Error::msg)
+            .context("opening Gmail automation storage")?;
+    let gmail_automation_worker = agent_server::start_gmail_automation_poller(
+        gmail_automation_store.clone(),
+        google_runtime.clone(),
+        Arc::clone(&artifact_store),
+        manager.clone(),
+        Arc::clone(&identity_store),
+        Arc::clone(&execution_store),
+        Arc::clone(&telegram_auth),
+    );
     let mut telegram_tasks = tokio::task::JoinSet::new();
     if let Some((gateway, allowed)) = telegram_gateway {
         // Subscribe before starting the poller so the first update cannot be lost.
@@ -421,6 +435,7 @@ async fn main() -> Result<()> {
             .app_data(web::Data::new(notes_store.clone()))
             .app_data(web::Data::new(books_store.clone()))
             .app_data(web::Data::new(task_registry.clone()))
+            .app_data(web::Data::new(gmail_automation_store.clone()))
             .app_data(web::Data::new(meal_planner_store.clone()))
             .app_data(web::Data::new(google_oauth_state.clone()))
             .app_data(web::Data::new(media_api_state.clone()))
@@ -450,6 +465,7 @@ async fn main() -> Result<()> {
             .service(mobile_school_menus_page)
             .service(mobile_base_stylesheet)
             .service(mobile_integrations_page)
+            .service(mobile_gmail_automations_page)
             .service(conversations_page)
             .service(usage_page)
             .service(tools_page)
@@ -474,6 +490,8 @@ async fn main() -> Result<()> {
             .service(libraries_script)
             .service(profile_page)
             .service(integrations_page)
+            .service(gmail_automations_page)
+            .service(gmail_automations_script)
             .service(tasks_page)
             .service(recipes_page)
             .service(recipes_script)
@@ -496,6 +514,7 @@ async fn main() -> Result<()> {
             .service(invitation_page)
             .service(agent_server::auth::auth_api())
             .service(agent_server::google_integrations_api())
+            .service(agent_server::gmail_automations_api())
             .service(agent_server::media_api())
             .service(agent_server::conversations_api())
             .service(agent_server::conversation_artifacts_v2_api())
@@ -535,6 +554,9 @@ async fn main() -> Result<()> {
             server.await
         }
     };
+
+    gmail_automation_worker.abort();
+    let _ = gmail_automation_worker.await;
 
     // Stop inbound Telegram processing after the HTTP listener has stopped.
     // Runs already submitted by the adapter remain tracked by RunManager.

@@ -6,6 +6,7 @@ mod conversations;
 #[rustfmt::skip]
 mod books;
 mod families;
+mod gmail_automations;
 mod google_oauth;
 mod libraries;
 mod meal_planner;
@@ -27,6 +28,7 @@ pub use conversations::{
     UpdateConversationRequest, conversation_artifacts_v2_api, conversations_api,
 };
 pub use families::{LanInvitationConfig, families_api, invitations_api};
+pub use gmail_automations::gmail_automations_api;
 pub use google_oauth::{GoogleOAuthState, google_integrations_api};
 pub use libraries::libraries_api;
 pub use meal_planner::meal_planner_api;

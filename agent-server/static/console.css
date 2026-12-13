@@ -1518,3 +1518,42 @@ body[data-page="conversations"] #conversations-table-body {
 }
 
 
+
+/* Gmail automations use the established Notes/Tasks master-detail and form patterns. */
+.gmail-automation-view{overflow:auto}
+.gmail-automation-view .integrations-heading h2{font-size:18px}
+.gmail-automation-account{padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.gmail-automation-account h3,.gmail-automation-view .notes-list-panel h3,.gmail-automation-view .notes-editor-panel h3{margin:0;color:var(--text);font-size:15px;letter-spacing:0;text-transform:none}
+.gmail-automation-account p{margin:0}
+.gmail-automation-account-controls{display:grid;grid-template-columns:auto minmax(180px,1fr) auto minmax(110px,150px) auto;align-items:center;gap:8px}
+.gmail-automation-account-controls select,.gmail-automation-account-controls input{width:100%;min-width:0;margin:0;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px;font:inherit}
+.gmail-automation-layout{grid-template-columns:minmax(260px,360px) minmax(0,1fr)}
+.gmail-automation-view .notes-list-panel,.gmail-automation-view .notes-editor-panel{padding:16px}
+.gmail-filter-list{display:flex;flex-direction:column;gap:0;margin-top:12px}
+.gmail-filter-item{padding:12px 0;border-top:1px solid var(--border)}
+.gmail-filter-item:first-child{border-top:0;padding-top:0}
+.gmail-filter-item-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gmail-filter-item-heading strong{min-width:0;overflow-wrap:anywhere}
+.gmail-filter-item>p{margin:5px 0}
+.gmail-filter-agent{font-size:12px;color:var(--text)}
+.gmail-filter-state{font-size:10px;color:var(--muted)}
+.gmail-filter-state.enabled{color:var(--ok)}
+.gmail-filter-actions{display:flex;gap:7px;margin-top:8px}
+.gmail-filter-actions button{padding:6px 10px;font-size:12px}
+.gmail-filter-enabled{display:flex;align-items:center;gap:7px;margin:6px 0 10px}
+.gmail-filter-enabled input{width:auto!important;margin:0!important;accent-color:var(--accent)}
+.gmail-automation-view .notes-editor-panel .notes-editor input:not([type=checkbox]):not([type=hidden]){display:block;width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px;margin:6px 0 12px;font:inherit}
+.gmail-automation-view .notes-editor-panel .notes-editor select{margin:6px 0 12px}
+.gmail-automation-view .notes-editor-panel .notes-editor textarea{min-height:150px;resize:vertical}
+.gmail-automation-view .notes-actions{margin-top:12px}
+.gmail-automation-view #gmail-automation-status{min-height:17px}
+.gmail-automation-view #gmail-automation-status.error{color:var(--err)}
+.gmail-automation-mobile-back{display:none}
+@media(max-width:760px){
+ .gmail-automation-account-controls{grid-template-columns:1fr;align-items:stretch}
+ .gmail-automation-account-controls select,.gmail-automation-account-controls input,.gmail-automation-account-controls button{width:100%}
+ .gmail-automation-view .notes-layout{grid-template-columns:1fr;grid-template-rows:auto auto}
+ .gmail-automation-view .notes-list-panel,.gmail-automation-view .notes-editor-panel{padding:12px}
+ .gmail-automation-mobile-back{display:block}
+ .gmail-automation-view .integrations-heading{align-items:flex-start}
+}
