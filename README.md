@@ -89,7 +89,7 @@ Its current capabilities include:
 - Cancellation and execution timeouts.
 - Runtime event collection.
 
-The model proposes tool calls, but it does not execute them directly. The runtime validates and authorizes each call before dispatching it.
+The model proposes tool calls, but it does not execute them directly. The runtime validates and authorizes each call before dispatching it. Calls returned in the same model turn execute concurrently (up to eight at a time); their results are appended to the conversation in the model's original call order.
 
 #### Tool integration crates
 
