@@ -85,6 +85,7 @@ Its current capabilities include:
 - Tool registration and dispatch.
 - JSON Schema validation of tool arguments.
 - Per-agent and global tool allow-list authorization.
+- Concurrent execution of model tool-call batches (up to eight active invocations per run), with ordered result fan-in.
 - Tool execution and error propagation.
 - Cancellation and execution timeouts.
 - Runtime event collection.
@@ -146,9 +147,11 @@ The example includes an addition tool and demonstrates tool-failure recovery: a 
 ## Agent delegation
 
 Agents can delegate specialized work to other configured agents through the built-in
-`delegate_agent` capability. Delegation is synchronous from the parent's
-perspective: the parent waits for the child run, receives its result, and then
-continues its own conversation.
+`delegate_agent` capability. Delegation is implemented as a regular tool invocation,
+using the same `Tool`/`ToolDispatcher` contract, authorization path, timeout handling,
+and concurrent batch execution as integration tools. The parent still waits for the
+child result before continuing its conversation, but independent calls returned in
+the same model turn (including delegate calls and ordinary tools) can execute in parallel.
 
 A parent must explicitly grant delegation targets in its agent definition:
 
@@ -199,11 +202,15 @@ allow-list, plus only the task and optional context explicitly supplied by the
 parent. Trusted host identity and authorization context are retained, while
 the parent's conversation identifier and transcript are not inherited.
 
-Delegation currently executes the child runtime inline rather than submitting
-it to the bounded `RunManager` worker queue. This avoids worker starvation
-when parent runs wait for children. The parent tool invocation is subject to
-the runtime's normal tool timeout and cancellation signal. Child run IDs and
-results are returned to the parent as structured JSON tool output.
+Delegation executes the child runtime inline rather than submitting it to the
+bounded `RunManager` worker queue. This avoids worker starvation when parent
+runs wait for children. Each delegate invocation is subject to the runtime's
+normal per-tool timeout and cancellation context. Child run IDs and results are
+returned to the parent as structured JSON tool output. When a model requests
+several tools in one turn, delegates and ordinary tools share the same bounded
+concurrent execution batch; results are added to the conversation in the order
+requested by the model. A checkpoint is persisted only after the entire batch
+has settled.
 
 ## Model routing and fallback
 
