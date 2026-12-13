@@ -20,7 +20,7 @@ use crate::{
     ModelError, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Semaphore};
 
 const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
@@ -904,8 +904,20 @@ impl AgentRuntime {
                 });
             }
 
-            for call in turn.tool_calls {
+            // A model turn is a batch of independent invocations. Execute them
+            // concurrently, but retain their original order when building the
+            // conversation transcript and checkpoint.
+            const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
+            let calls = turn.tool_calls;
+            let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_TOOL_CALLS));
+            let mut pending = tokio::task::JoinSet::new();
+            let mut results = std::iter::repeat_with(|| None)
+                .take(calls.len())
+                .collect::<Vec<Option<(crate::ToolCall, Result<String, RuntimeError>)>>>();
+
+            for (index, call) in calls.into_iter().enumerate() {
                 if let Some(reason) = self.stop_reason(&cancellation, deadline) {
+                    pending.abort_all();
                     return Ok(self.stopped_result(
                         run_id,
                         iteration,
@@ -927,46 +939,92 @@ impl AgentRuntime {
                     },
                 );
 
-                let tool_name = call.name.clone();
-                let arguments = call.arguments.clone();
-
-                let execution = async {
-                    match self.policy.authorize(agent, &call) {
-                        Authorization::Allowed => {
-                            // Record dispatch, not success: a tool that was invoked and
-                            // returned an error was still genuinely executed.
-                            executed_tools.insert(tool_name.clone());
-                            self.tools
-                                .execute(&context, &tool_name, arguments)
-                                .await
-                                .map_err(RuntimeError::Tool)
-                        }
-                        Authorization::Denied(error) => Err(RuntimeError::Authorization(error)),
-                    }
-                };
-
-                let tool_timeout = self.tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
-                let tool_deadline = tokio::time::Instant::now() + tool_timeout;
-                let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
-                    run_deadline.min(tool_deadline)
-                });
-
-                let result = match tokio::time::timeout_at(operation_deadline, execution).await {
-                    Ok(result) => result,
-                    Err(_)
-                        if deadline.is_some_and(|run_deadline| run_deadline <= tool_deadline) =>
-                    {
-                        return Ok(self.stopped_result(
-                            run_id,
-                            iteration,
-                            StopReason::TimedOut,
-                            messages,
-                            &mut events,
+                match self.policy.authorize(agent, &call) {
+                    Authorization::Denied(error) => {
+                        results[index] = Some((
+                            call,
+                            Err(RuntimeError::Authorization(error)),
                         ));
                     }
-                    Err(_) => Err(RuntimeError::Timeout(tool_timeout)),
-                };
+                    Authorization::Allowed => {
+                        // Record dispatch, not success: a tool that was invoked and
+                        // returned an error was still genuinely executed.
+                        executed_tools.insert(call.name.clone());
 
+                        let tools = Arc::clone(&self.tools);
+                        let context = context.clone();
+                        let semaphore = Arc::clone(&semaphore);
+                        let tool_name = call.name.clone();
+                        let arguments = call.arguments.clone();
+                        let tool_timeout =
+                            tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
+                        let tool_deadline = tokio::time::Instant::now() + tool_timeout;
+                        let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
+                            run_deadline.min(tool_deadline)
+                        });
+
+                        pending.spawn(async move {
+                            let _permit = semaphore.acquire_owned().await.map_err(|_| {
+                                RuntimeError::Tool(ToolError::Execution(
+                                    "tool invocation scheduler was closed".into(),
+                                ))
+                            });
+
+                            let result = match _permit {
+                                Err(error) => Err(error),
+                                Ok(_permit) => {
+                                    let execution = tools.execute(&context, &tool_name, arguments);
+                                    match tokio::time::timeout_at(operation_deadline, execution).await {
+                                        Ok(result) => result.map_err(RuntimeError::Tool),
+                                        Err(_)
+                                            if deadline.is_some_and(|run_deadline| {
+                                                run_deadline <= tool_deadline
+                                            }) =>
+                                        {
+                                            Err(RuntimeError::Timeout(tool_timeout))
+                                        }
+                                        Err(_) => Err(RuntimeError::Timeout(tool_timeout)),
+                                    }
+                                }
+                            };
+                            let run_timed_out = deadline.is_some_and(|run_deadline| {
+                                run_deadline <= tool_deadline
+                                    && tokio::time::Instant::now() >= run_deadline
+                            });
+                            (index, call, result, run_timed_out)
+                        });
+                    }
+                }
+            }
+
+            let mut run_timed_out = false;
+            while let Some(joined) = pending.join_next().await {
+                match joined {
+                    Ok((index, call, result, timed_out)) => {
+                        run_timed_out |= timed_out;
+                        results[index] = Some((call, result));
+                    }
+                    Err(error) => {
+                        pending.abort_all();
+                        return Err(RunFailure {
+                            run_id,
+                            error: RuntimeError::Tool(ToolError::Execution(format!(
+                                "tool invocation task failed: {error}"
+                            ))),
+                            messages,
+                            events,
+                            iterations: iteration,
+                        });
+                    }
+                }
+            }
+
+            // Fan-in: emit results and append tool messages in the exact order
+            // requested by the model, regardless of completion order.
+            for result in results {
+                let Some((call, result)) = result else {
+                    continue;
+                };
                 self.emit_event(
                     &mut events,
                     RunEvent {
@@ -991,36 +1049,47 @@ impl AgentRuntime {
                     name: call.name,
                     content,
                     is_error,
-                    provider_metadata: call.provider_metadata.clone(),
+                    provider_metadata: call.provider_metadata,
                 });
+            }
 
-                // A checkpoint is safe only after the tool has returned and its
-                // result has been incorporated into the conversation state.
-                if let Some(checkpoints) = context.checkpoints.as_ref() {
-                    checkpoint_revision = checkpoint_revision.saturating_add(1);
-                    let checkpoint = RuntimeCheckpoint {
+            // The batch is a single safe checkpoint boundary: every requested
+            // invocation has settled and every result is now in the transcript.
+            if let Some(checkpoints) = context.checkpoints.as_ref() {
+                checkpoint_revision = checkpoint_revision.saturating_add(1);
+                let checkpoint = RuntimeCheckpoint {
+                    run_id,
+                    revision: checkpoint_revision,
+                    schema_version: 1,
+                    boundary: "after_tool_result".into(),
+                    payload: serde_json::json!({
+                        "messages": &messages,
+                        "iteration": iteration,
+                    }),
+                    created_at: chrono::Utc::now(),
+                };
+                if let Err(error) = checkpoints.save(checkpoint).await {
+                    return Err(RunFailure {
                         run_id,
-                        revision: checkpoint_revision,
-                        schema_version: 1,
-                        boundary: "after_tool_result".into(),
-                        payload: serde_json::json!({
-                            "messages": &messages,
-                            "iteration": iteration,
-                        }),
-                        created_at: chrono::Utc::now(),
-                    };
-                    if let Err(error) = checkpoints.save(checkpoint).await {
-                        return Err(RunFailure {
-                            run_id,
-                            error: RuntimeError::Checkpoint(error),
-                            messages,
-                            events,
-                            iterations: iteration,
-                        });
-                    }
+                        error: RuntimeError::Checkpoint(error),
+                        messages,
+                        events,
+                        iterations: iteration,
+                    });
                 }
+            }
 
-                // The in-flight tool completed and its result is now part of the
+            if run_timed_out {
+                return Ok(self.stopped_result(
+                    run_id,
+                    iteration,
+                    StopReason::TimedOut,
+                    messages,
+                    &mut events,
+                ));
+            }
+
+            // The in-flight tool completed and its result is now part of the
                 // conversation. Stop before starting another tool or model request.
                 if cancellation.is_cancelled() {
                     return Ok(self.stopped_result(
