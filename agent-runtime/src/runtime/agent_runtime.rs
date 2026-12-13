@@ -1089,17 +1089,16 @@ impl AgentRuntime {
                 ));
             }
 
-            // The in-flight tool completed and its result is now part of the
-                // conversation. Stop before starting another tool or model request.
-                if cancellation.is_cancelled() {
-                    return Ok(self.stopped_result(
-                        run_id,
-                        iteration,
-                        StopReason::Cancelled,
-                        messages,
-                        &mut events,
-                    ));
-                }
+            // All invocations in the batch have settled. Stop before starting
+            // another model turn if cancellation was requested in the meantime.
+            if cancellation.is_cancelled() {
+                return Ok(self.stopped_result(
+                    run_id,
+                    iteration,
+                    StopReason::Cancelled,
+                    messages,
+                    &mut events,
+                ));
             }
         }
 
