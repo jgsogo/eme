@@ -20,7 +20,7 @@ use crate::{
     ModelError, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::{Semaphore, mpsc};
 
 const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
@@ -941,10 +941,7 @@ impl AgentRuntime {
 
                 match self.policy.authorize(agent, &call) {
                     Authorization::Denied(error) => {
-                        results[index] = Some((
-                            call,
-                            Err(RuntimeError::Authorization(error)),
-                        ));
+                        results[index] = Some((call, Err(RuntimeError::Authorization(error))));
                     }
                     Authorization::Allowed => {
                         // Record dispatch, not success: a tool that was invoked and
@@ -956,8 +953,7 @@ impl AgentRuntime {
                         let semaphore = Arc::clone(&semaphore);
                         let tool_name = call.name.clone();
                         let arguments = call.arguments.clone();
-                        let tool_timeout =
-                            tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
+                        let tool_timeout = tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
                         let tool_deadline = tokio::time::Instant::now() + tool_timeout;
                         let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
                             run_deadline.min(tool_deadline)
@@ -974,7 +970,9 @@ impl AgentRuntime {
                                 Err(error) => Err(error),
                                 Ok(_permit) => {
                                     let execution = tools.execute(&context, &tool_name, arguments);
-                                    match tokio::time::timeout_at(operation_deadline, execution).await {
+                                    match tokio::time::timeout_at(operation_deadline, execution)
+                                        .await
+                                    {
                                         Ok(result) => result.map_err(RuntimeError::Tool),
                                         Err(_)
                                             if deadline.is_some_and(|run_deadline| {
@@ -1730,7 +1728,6 @@ mod checkpoint_resume_tests {
     }
 }
 
-
 #[cfg(test)]
 mod concurrent_tool_invocation_tests {
     use std::sync::{
@@ -1807,9 +1804,8 @@ mod concurrent_tool_invocation_tests {
     async fn executes_tool_calls_concurrently_and_preserves_model_call_order() {
         let active = Arc::new(AtomicUsize::new(0));
         let max_active = Arc::new(AtomicUsize::new(0));
-        let mut registry = ToolRegistry::new(Arc::new(
-            agent_artifacts::InMemoryArtifactStore::new(),
-        ));
+        let mut registry =
+            ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()));
         registry
             .register(
                 ToolDefinition {
