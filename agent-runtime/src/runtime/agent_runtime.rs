@@ -20,7 +20,7 @@ use crate::{
     ModelError, ModelRequest, ModelRouter, ModelRoutingEvent, ModelRoutingEventSink, PolicyEngine,
     RoutedModelTurn, RuntimeCheckpoint, RuntimeError, ToolContext, ToolDispatcher, ToolError,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
 const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024;
@@ -904,8 +904,20 @@ impl AgentRuntime {
                 });
             }
 
-            for call in turn.tool_calls {
+            // A model turn is a batch of independent invocations. Execute them
+            // concurrently, but retain their original order when building the
+            // conversation transcript and checkpoint.
+            const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
+            let calls = turn.tool_calls;
+            let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_TOOL_CALLS));
+            let mut pending = tokio::task::JoinSet::new();
+            let mut results = std::iter::repeat_with(|| None)
+                .take(calls.len())
+                .collect::<Vec<Option<(crate::ToolCall, Result<String, RuntimeError>)>>>();
+
+            for (index, call) in calls.into_iter().enumerate() {
                 if let Some(reason) = self.stop_reason(&cancellation, deadline) {
+                    pending.abort_all();
                     return Ok(self.stopped_result(
                         run_id,
                         iteration,
@@ -927,46 +939,90 @@ impl AgentRuntime {
                     },
                 );
 
-                let tool_name = call.name.clone();
-                let arguments = call.arguments.clone();
-
-                let execution = async {
-                    match self.policy.authorize(agent, &call) {
-                        Authorization::Allowed => {
-                            // Record dispatch, not success: a tool that was invoked and
-                            // returned an error was still genuinely executed.
-                            executed_tools.insert(tool_name.clone());
-                            self.tools
-                                .execute(&context, &tool_name, arguments)
-                                .await
-                                .map_err(RuntimeError::Tool)
-                        }
-                        Authorization::Denied(error) => Err(RuntimeError::Authorization(error)),
+                match self.policy.authorize(agent, &call) {
+                    Authorization::Denied(error) => {
+                        results[index] = Some((call, Err(RuntimeError::Authorization(error))));
                     }
-                };
+                    Authorization::Allowed => {
+                        // Record dispatch, not success: a tool that was invoked and
+                        // returned an error was still genuinely executed.
+                        executed_tools.insert(call.name.clone());
 
-                let tool_timeout = self.tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
-                let tool_deadline = tokio::time::Instant::now() + tool_timeout;
-                let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
-                    run_deadline.min(tool_deadline)
-                });
+                        let tools = Arc::clone(&self.tools);
+                        let context = context.clone();
+                        let semaphore = Arc::clone(&semaphore);
+                        let tool_name = call.name.clone();
+                        let arguments = call.arguments.clone();
+                        let tool_timeout = tools.timeout(&tool_name).unwrap_or(self.tool_timeout);
+                        let tool_deadline = tokio::time::Instant::now() + tool_timeout;
+                        let operation_deadline = deadline.map_or(tool_deadline, |run_deadline| {
+                            run_deadline.min(tool_deadline)
+                        });
 
-                let result = match tokio::time::timeout_at(operation_deadline, execution).await {
-                    Ok(result) => result,
-                    Err(_)
-                        if deadline.is_some_and(|run_deadline| run_deadline <= tool_deadline) =>
-                    {
-                        return Ok(self.stopped_result(
+                        pending.spawn(async move {
+                            let _permit = semaphore.acquire_owned().await.map_err(|_| {
+                                RuntimeError::Tool(ToolError::Execution(
+                                    "tool invocation scheduler was closed".into(),
+                                ))
+                            });
+
+                            let result = match _permit {
+                                Err(error) => Err(error),
+                                Ok(_permit) => {
+                                    let execution = tools.execute(&context, &tool_name, arguments);
+                                    match tokio::time::timeout_at(operation_deadline, execution)
+                                        .await
+                                    {
+                                        Ok(result) => result.map_err(RuntimeError::Tool),
+                                        Err(_)
+                                            if deadline.is_some_and(|run_deadline| {
+                                                run_deadline <= tool_deadline
+                                            }) =>
+                                        {
+                                            Err(RuntimeError::Timeout(tool_timeout))
+                                        }
+                                        Err(_) => Err(RuntimeError::Timeout(tool_timeout)),
+                                    }
+                                }
+                            };
+                            let run_timed_out = deadline.is_some_and(|run_deadline| {
+                                run_deadline <= tool_deadline
+                                    && tokio::time::Instant::now() >= run_deadline
+                            });
+                            (index, call, result, run_timed_out)
+                        });
+                    }
+                }
+            }
+
+            let mut run_timed_out = false;
+            while let Some(joined) = pending.join_next().await {
+                match joined {
+                    Ok((index, call, result, timed_out)) => {
+                        run_timed_out |= timed_out;
+                        results[index] = Some((call, result));
+                    }
+                    Err(error) => {
+                        pending.abort_all();
+                        return Err(RunFailure {
                             run_id,
-                            iteration,
-                            StopReason::TimedOut,
+                            error: RuntimeError::Tool(ToolError::Execution(format!(
+                                "tool invocation task failed: {error}"
+                            ))),
                             messages,
-                            &mut events,
-                        ));
+                            events,
+                            iterations: iteration,
+                        });
                     }
-                    Err(_) => Err(RuntimeError::Timeout(tool_timeout)),
-                };
+                }
+            }
 
+            // Fan-in: emit results and append tool messages in the exact order
+            // requested by the model, regardless of completion order.
+            for result in results {
+                let Some((call, result)) = result else {
+                    continue;
+                };
                 self.emit_event(
                     &mut events,
                     RunEvent {
@@ -991,46 +1047,56 @@ impl AgentRuntime {
                     name: call.name,
                     content,
                     is_error,
-                    provider_metadata: call.provider_metadata.clone(),
+                    provider_metadata: call.provider_metadata,
                 });
+            }
 
-                // A checkpoint is safe only after the tool has returned and its
-                // result has been incorporated into the conversation state.
-                if let Some(checkpoints) = context.checkpoints.as_ref() {
-                    checkpoint_revision = checkpoint_revision.saturating_add(1);
-                    let checkpoint = RuntimeCheckpoint {
+            // The batch is a single safe checkpoint boundary: every requested
+            // invocation has settled and every result is now in the transcript.
+            if let Some(checkpoints) = context.checkpoints.as_ref() {
+                checkpoint_revision = checkpoint_revision.saturating_add(1);
+                let checkpoint = RuntimeCheckpoint {
+                    run_id,
+                    revision: checkpoint_revision,
+                    schema_version: 1,
+                    boundary: "after_tool_result".into(),
+                    payload: serde_json::json!({
+                        "messages": &messages,
+                        "iteration": iteration,
+                    }),
+                    created_at: chrono::Utc::now(),
+                };
+                if let Err(error) = checkpoints.save(checkpoint).await {
+                    return Err(RunFailure {
                         run_id,
-                        revision: checkpoint_revision,
-                        schema_version: 1,
-                        boundary: "after_tool_result".into(),
-                        payload: serde_json::json!({
-                            "messages": &messages,
-                            "iteration": iteration,
-                        }),
-                        created_at: chrono::Utc::now(),
-                    };
-                    if let Err(error) = checkpoints.save(checkpoint).await {
-                        return Err(RunFailure {
-                            run_id,
-                            error: RuntimeError::Checkpoint(error),
-                            messages,
-                            events,
-                            iterations: iteration,
-                        });
-                    }
-                }
-
-                // The in-flight tool completed and its result is now part of the
-                // conversation. Stop before starting another tool or model request.
-                if cancellation.is_cancelled() {
-                    return Ok(self.stopped_result(
-                        run_id,
-                        iteration,
-                        StopReason::Cancelled,
+                        error: RuntimeError::Checkpoint(error),
                         messages,
-                        &mut events,
-                    ));
+                        events,
+                        iterations: iteration,
+                    });
                 }
+            }
+
+            if run_timed_out {
+                return Ok(self.stopped_result(
+                    run_id,
+                    iteration,
+                    StopReason::TimedOut,
+                    messages,
+                    &mut events,
+                ));
+            }
+
+            // All invocations in the batch have settled. Stop before starting
+            // another model turn if cancellation was requested in the meantime.
+            if cancellation.is_cancelled() {
+                return Ok(self.stopped_result(
+                    run_id,
+                    iteration,
+                    StopReason::Cancelled,
+                    messages,
+                    &mut events,
+                ));
             }
         }
 
@@ -1659,5 +1725,152 @@ mod checkpoint_resume_tests {
         assert_eq!(failure.run_id, run_id);
         assert!(failure.error.to_string().contains("requires intervention"));
         assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+mod concurrent_tool_invocation_tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use agent_models::ModelError;
+    use async_trait::async_trait;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::{
+        Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, Message, ModelRequest,
+        ModelTurn, Tool, ToolCall, ToolContext, ToolDefinition, ToolError, ToolRegistry,
+    };
+
+    struct TwoCallModel(AtomicUsize);
+
+    #[async_trait]
+    impl AgentModel for TwoCallModel {
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelTurn, ModelError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ModelTurn {
+                    usage: None,
+                    content: None,
+                    tool_calls: vec![
+                        ToolCall {
+                            id: "call-slow".into(),
+                            name: "delayed".into(),
+                            arguments: json!({"delay_ms": 100, "value": "first"}),
+                            provider_metadata: None,
+                        },
+                        ToolCall {
+                            id: "call-fast".into(),
+                            name: "delayed".into(),
+                            arguments: json!({"delay_ms": 10, "value": "second"}),
+                            provider_metadata: None,
+                        },
+                    ],
+                })
+            } else {
+                Ok(ModelTurn {
+                    usage: None,
+                    content: Some("done".into()),
+                    tool_calls: Vec::new(),
+                })
+            }
+        }
+    }
+
+    struct DelayedTool {
+        active: Arc<AtomicUsize>,
+        max_active: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl Tool for DelayedTool {
+        async fn execute(
+            &self,
+            _context: &ToolContext,
+            arguments: serde_json::Value,
+        ) -> Result<String, ToolError> {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            let delay = arguments["delay_ms"].as_u64().unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(arguments["value"].as_str().unwrap().to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn executes_tool_calls_concurrently_and_preserves_model_call_order() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let mut registry =
+            ToolRegistry::new(Arc::new(agent_artifacts::InMemoryArtifactStore::new()));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "delayed".into(),
+                    description: "A delayed test tool".into(),
+                    parameters: json!({
+                        "type": "object",
+                        "properties": {
+                            "delay_ms": {"type": "integer"},
+                            "value": {"type": "string"}
+                        },
+                        "required": ["delay_ms", "value"],
+                        "additionalProperties": false
+                    }),
+                },
+                DelayedTool {
+                    active: active.clone(),
+                    max_active: max_active.clone(),
+                },
+            )
+            .unwrap();
+
+        let runtime = AgentRuntime::new(
+            Arc::new(TwoCallModel(AtomicUsize::new(0))),
+            Arc::new(registry),
+            Arc::new(AllowListPolicy::new(vec!["delayed"])),
+        );
+        let agent = Agent {
+            id: "test-agent".into(),
+            capabilities: Vec::new(),
+            system_prompt: None,
+            tool_names: vec!["delayed".into()],
+            max_iterations: 2,
+        };
+
+        let result = runtime
+            .run(
+                Uuid::new_v4(),
+                &agent,
+                ToolContext::default(),
+                Vec::new(),
+                "run both tools",
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.status, super::RunStatus::Completed);
+        assert_eq!(max_active.load(Ordering::SeqCst), 2);
+
+        let tool_messages = result
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool {
+                    tool_call_id,
+                    content,
+                    ..
+                } => Some((tool_call_id.as_str(), content.as_str())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tool_messages,
+            vec![("call-slow", "first"), ("call-fast", "second")]
+        );
     }
 }
