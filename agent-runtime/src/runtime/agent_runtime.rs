@@ -1730,3 +1730,152 @@ mod checkpoint_resume_tests {
         assert_eq!(model.calls.load(Ordering::SeqCst), 0);
     }
 }
+
+
+#[cfg(test)]
+mod concurrent_tool_invocation_tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use agent_models::ModelError;
+    use async_trait::async_trait;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::{
+        Agent, AgentModel, AgentRuntime, AllowListPolicy, CancellationToken, Message, ModelRequest,
+        ModelTurn, Tool, ToolCall, ToolContext, ToolDefinition, ToolError, ToolRegistry,
+    };
+
+    struct TwoCallModel(AtomicUsize);
+
+    #[async_trait]
+    impl AgentModel for TwoCallModel {
+        async fn complete(&self, _request: ModelRequest) -> Result<ModelTurn, ModelError> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(ModelTurn {
+                    usage: None,
+                    content: None,
+                    tool_calls: vec![
+                        ToolCall {
+                            id: "call-slow".into(),
+                            name: "delayed".into(),
+                            arguments: json!({"delay_ms": 100, "value": "first"}),
+                            provider_metadata: None,
+                        },
+                        ToolCall {
+                            id: "call-fast".into(),
+                            name: "delayed".into(),
+                            arguments: json!({"delay_ms": 10, "value": "second"}),
+                            provider_metadata: None,
+                        },
+                    ],
+                })
+            } else {
+                Ok(ModelTurn {
+                    usage: None,
+                    content: Some("done".into()),
+                    tool_calls: Vec::new(),
+                })
+            }
+        }
+    }
+
+    struct DelayedTool {
+        active: Arc<AtomicUsize>,
+        max_active: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl Tool for DelayedTool {
+        async fn execute(
+            &self,
+            _context: &ToolContext,
+            arguments: serde_json::Value,
+        ) -> Result<String, ToolError> {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            let delay = arguments["delay_ms"].as_u64().unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(arguments["value"].as_str().unwrap().to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn executes_tool_calls_concurrently_and_preserves_model_call_order() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let mut registry = ToolRegistry::new(Arc::new(
+            agent_artifacts::InMemoryArtifactStore::new(),
+        ));
+        registry
+            .register(
+                ToolDefinition {
+                    name: "delayed".into(),
+                    description: "A delayed test tool".into(),
+                    parameters: json!({
+                        "type": "object",
+                        "properties": {
+                            "delay_ms": {"type": "integer"},
+                            "value": {"type": "string"}
+                        },
+                        "required": ["delay_ms", "value"],
+                        "additionalProperties": false
+                    }),
+                },
+                DelayedTool {
+                    active: active.clone(),
+                    max_active: max_active.clone(),
+                },
+            )
+            .unwrap();
+
+        let runtime = AgentRuntime::new(
+            Arc::new(TwoCallModel(AtomicUsize::new(0))),
+            Arc::new(registry),
+            Arc::new(AllowListPolicy::new(vec!["delayed"])),
+        );
+        let agent = Agent {
+            id: "test-agent".into(),
+            capabilities: Vec::new(),
+            system_prompt: None,
+            tool_names: vec!["delayed".into()],
+            max_iterations: 2,
+        };
+
+        let result = runtime
+            .run(
+                Uuid::new_v4(),
+                &agent,
+                ToolContext::default(),
+                Vec::new(),
+                "run both tools",
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.status, super::RunStatus::Completed);
+        assert_eq!(max_active.load(Ordering::SeqCst), 2);
+
+        let tool_messages = result
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool {
+                    tool_call_id,
+                    content,
+                    ..
+                } => Some((tool_call_id.as_str(), content.as_str())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tool_messages,
+            vec![("call-slow", "first"), ("call-fast", "second")]
+        );
+    }
+}
